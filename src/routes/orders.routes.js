@@ -13,6 +13,7 @@ import { resolvePricingContext } from "../lib/pricing-context.js";
 import { resolveDeliveryOptions } from "../lib/delivery-fee.js";
 import { townshipLabel } from "../lib/township.js";
 import { resolveUnitPrice } from "../lib/mall-product.js";
+import { sellChannelWhere } from "../lib/merchant-product.js";
 import {
   ensureOrderMerchantLastReadColumn,
   ensureWholesaleMinQtyColumn,
@@ -29,6 +30,25 @@ import {
   shouldStockOutForStage,
   withNormalizedStage,
 } from "../lib/order-stage.js";
+
+/**
+ * Catalog / Marketplace / App must match Merchant Sell On toggles at checkout too
+ * (not only when listing). POS / shop website use published inventory only.
+ */
+function sellWhereForCheckout({ clientSurface, source } = {}) {
+  const src = String(source || "");
+  const surface = String(clientSurface || "");
+  if (src === "pos" || surface === "instore") {
+    return { active: true };
+  }
+  if (src === "shop_view" || surface === "qr") {
+    return sellChannelWhere("own");
+  }
+  if (surface === "app") {
+    return sellChannelWhere("app");
+  }
+  return sellChannelWhere("marketplace");
+}
 
 const router = Router();
 
@@ -138,7 +158,7 @@ async function assertChannelAllowed(
   return { ok: true, ctx };
 }
 
-async function resolveLines(shopId, channel, rawLines) {
+async function resolveLines(shopId, channel, rawLines, sellWhere = { active: true }) {
   try {
     await ensureWholesaleMinQtyColumn();
   } catch {
@@ -152,14 +172,14 @@ async function resolveLines(shopId, channel, rawLines) {
         where: {
           id: line.productId,
           shopId,
-          active: true,
+          ...sellWhere,
         },
       });
       if (!product) {
         return {
           error: {
             status: 400,
-            message: `Product not found: ${line.productId}`,
+            message: `Product not available for this channel: ${line.productId}`,
           },
         };
       }
@@ -250,7 +270,8 @@ async function createOrderPayload(
     return { error: { status: 400, message: "Shop is not available for orders" } };
   }
 
-  const pricedEarly = await resolveLines(b.shopId, b.channel, b.lines);
+  const sellWhere = sellWhereForCheckout({ clientSurface, source });
+  const pricedEarly = await resolveLines(b.shopId, b.channel, b.lines, sellWhere);
   if (pricedEarly.error) return { error: pricedEarly.error };
   const usedQtyWholesale = pricedEarly.lines.some((l) => l.byQty);
   const effectiveChannel = pricedEarly.lines.some((l) => l.channel === "b2b")

@@ -89,6 +89,11 @@ export function toMallProduct(p) {
       return foodInfo ? { foodInfo } : {};
     })(),
     active: p.active,
+    /** Buyer surfaces re-check these; list routes already filter by channel. */
+    sellOnMarketplace: p.sellOnMarketplace === true,
+    sellOnApp: p.sellOnApp === true,
+    sellOnOwnPage: p.sellOnOwnPage !== false,
+    source: "mall",
     listingMode,
     portfolioOnly: channels.portfolioOnly,
     canOrder:

@@ -435,20 +435,43 @@ router.get("/me", requireAuth, async (req, res) => {
   }
 });
 
-/** PATCH /api/auth/me — update name / address (buyers) */
+/** PATCH /api/auth/me — update name / email / address (buyers) */
 router.patch("/me", requireAuth, async (req, res) => {
   try {
     const name = req.body.name != null ? String(req.body.name).trim() : undefined;
     const address =
       req.body.address != null ? String(req.body.address).trim() : undefined;
-    if (name === undefined && address === undefined) {
+    let email;
+    if (req.body.email != null) {
+      const raw = String(req.body.email).trim().toLowerCase();
+      if (raw === "") {
+        email = null;
+      } else if (!raw.includes("@")) {
+        return fail(res, 400, "Enter a valid email address");
+      } else {
+        email = raw;
+      }
+    }
+    if (name === undefined && address === undefined && email === undefined) {
       return fail(res, 400, "Nothing to update");
+    }
+    if (name !== undefined && !name) {
+      return fail(res, 400, "Enter your name");
+    }
+    if (email) {
+      const taken = await prisma.user.findFirst({
+        where: { email, NOT: { id: req.user.sub } },
+      });
+      if (taken) {
+        return fail(res, 409, "This email is already registered");
+      }
     }
     const user = await prisma.user.update({
       where: { id: req.user.sub },
       data: {
         ...(name !== undefined ? { name } : {}),
         ...(address !== undefined ? { address } : {}),
+        ...(email !== undefined ? { email } : {}),
       },
     });
     return ok(res, { user: publicUser(user) });
