@@ -72,15 +72,20 @@ function mapRow(r) {
 router.get("/", async (req, res) => {
   try {
     await ensureBuyerNotifyTables();
+    const userId = userIdOf(req);
+    if (!userId) return fail(res, 401, "Unauthorized");
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 40));
+    /** Broadcast product rows (userId NULL) + this buyer's private order/chat rows. */
     const rows = await prisma.$queryRawUnsafe(
       `
       SELECT id, kind, title, body, titleMy, bodyMy, productId, productName, ribbonName,
              couponCode, amount, dataJson, createdAt
       FROM BuyerNotification
+      WHERE userId IS NULL OR userId = ?
       ORDER BY createdAt DESC
       LIMIT ${limit}
       `,
+      userId,
     );
     return ok(res, {
       notifications: (rows || []).map(mapRow),

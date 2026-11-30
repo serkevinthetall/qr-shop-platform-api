@@ -77,12 +77,14 @@ async function insertBuyerNotification(row) {
   await ensureBuyerNotifyTables();
   const id = row.id || newId("bn");
   const dataJson = row.data ? JSON.stringify(row.data) : null;
+  /** null userId = mall-wide broadcast (product badges). */
+  const userId = row.userId ? String(row.userId).trim() : null;
   await prisma.$executeRawUnsafe(
     `
     INSERT INTO BuyerNotification
       (id, kind, title, body, titleMy, bodyMy, productId, productName, ribbonName,
-       couponCode, amount, dataJson, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))
+       couponCode, amount, dataJson, userId, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))
     `,
     id,
     row.kind,
@@ -96,6 +98,7 @@ async function insertBuyerNotification(row) {
     row.couponCode || null,
     row.amount == null ? null : Number(row.amount),
     dataJson,
+    userId,
   );
   return id;
 }
@@ -299,6 +302,7 @@ async function notifyBuyerChatReplyAsync({
     titleMy,
     bodyMy,
     data,
+    userId: buyerId,
   });
 
   const tokens = await tokensForBuyer(buyerId);
@@ -360,6 +364,7 @@ async function notifyBuyerOrderStatusAsync({
     titleMy,
     bodyMy,
     data,
+    userId,
   });
 
   const tokens = await tokensForBuyer(userId);

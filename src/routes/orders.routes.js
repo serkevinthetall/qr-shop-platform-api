@@ -486,26 +486,60 @@ router.post("/checkout", requireAuth, async (req, res) => {
     const created = [];
     for (const pkg of parsed.data.packages) {
       const src = pkg.source ?? "marketplace";
-      const result = await createOrderPayload(
-        {
-          ...pkg,
-          buyerName: pkg.buyerName || defaultName,
-          address: pkg.address || defaultAddress || "",
-          townshipId: pkg.townshipId || defaultTownshipId || undefined,
-        },
-        {
-          buyerId,
-          buyerPhone,
-          source: src,
-          clientSurface: resolveClientSurface(req, src, pkg.clientSurface),
-          profileAddress: defaultAddress,
-          profileTownshipId: defaultTownshipId,
-        },
-      );
-      if (result.error) {
-        return fail(res, result.error.status, result.error.message);
+      try {
+        const result = await createOrderPayload(
+          {
+            ...pkg,
+            buyerName: pkg.buyerName || defaultName,
+            address: pkg.address || defaultAddress || "",
+            townshipId: pkg.townshipId || defaultTownshipId || undefined,
+          },
+          {
+            buyerId,
+            buyerPhone,
+            source: src,
+            clientSurface: resolveClientSurface(req, src, pkg.clientSurface),
+            profileAddress: defaultAddress,
+            profileTownshipId: defaultTownshipId,
+          },
+        );
+        if (result.error) {
+          throw Object.assign(new Error(result.error.message), {
+            status: result.error.status,
+            softFail: true,
+          });
+        }
+        created.push(result.order);
+      } catch (pkgErr) {
+        /** Roll back earlier packages so multi-shop checkout stays atomic. */
+        for (const o of created) {
+          try {
+            const full = await prisma.order.findUnique({
+              where: { id: o.id },
+              include: { lines: true },
+            });
+            if (!full || full.stage === "cancelled") continue;
+            await prisma.order.update({
+              where: { id: full.id },
+              data: { stage: "cancelled" },
+            });
+            for (const line of full.lines || []) {
+              const qty = Math.max(0, Math.floor(Number(line.qty) || 0));
+              if (!line.productId || qty <= 0) continue;
+              await prisma.product.updateMany({
+                where: { id: line.productId, shopId: full.shopId },
+                data: { stock: { increment: qty } },
+              });
+            }
+          } catch (rb) {
+            console.warn("checkout rollback", rb);
+          }
+        }
+        if (pkgErr?.softFail) {
+          return fail(res, pkgErr.status || 400, pkgErr.message);
+        }
+        throw pkgErr;
       }
-      created.push(result.order);
     }
 
     return ok(
@@ -924,11 +958,37 @@ router.patch(
       shouldStockOutForStage(updated.stage, action) ||
       (updated.pickupReserved === true &&
         normalizeOrderStage(updated.stage) === "ready_pickup");
+    /**
+     * Marketplace create already decrements Product.stock — only log the OUT move.
+     * POS uses adjustStock:false at create and may still need ledger here.
+     */
     if (shouldOut && updated.stage !== "cancelled") {
       try {
-        await recordOrderStockOut(updated);
+        const alreadyTakenAtCreate =
+          updated.source !== "pos" && updated.source !== "instore";
+        await recordOrderStockOut(updated, {
+          adjustStock: !alreadyTakenAtCreate,
+        });
       } catch (e) {
         console.warn("stock out", e);
+      }
+    }
+
+    /** Restore stock reserved at create when merchant denies / cancels. */
+    const becameCancelled =
+      updated.stage === "cancelled" && order.stage !== "cancelled";
+    if (becameCancelled && updated.source !== "pos" && updated.source !== "instore") {
+      try {
+        for (const line of updated.lines || []) {
+          const qty = Math.max(0, Math.floor(Number(line.qty) || 0));
+          if (!line.productId || qty <= 0) continue;
+          await prisma.product.updateMany({
+            where: { id: line.productId, shopId: updated.shopId },
+            data: { stock: { increment: qty } },
+          });
+        }
+      } catch (e) {
+        console.warn("stock restore on cancel", e);
       }
     }
 

@@ -348,6 +348,33 @@ export async function ensureBuyerNotifyTables() {
       String(err?.message || err).slice(0, 240),
     );
   }
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`BuyerNotification\`
+      ADD COLUMN \`userId\` VARCHAR(191) NULL
+    `);
+    console.log("ensure-schema: added BuyerNotification.userId");
+  } catch (err) {
+    if (!isDupColumn(err)) {
+      console.warn(
+        "ensure-schema: BuyerNotification.userId",
+        String(err?.message || err).slice(0, 240),
+      );
+    }
+  }
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX \`BuyerNotification_userId_createdAt_idx\`
+      ON \`BuyerNotification\` (\`userId\`, \`createdAt\`)
+    `);
+  } catch (err) {
+    if (!String(err?.message || err).includes("Duplicate")) {
+      console.warn(
+        "ensure-schema: BuyerNotification.userId index",
+        String(err?.message || err).slice(0, 240),
+      );
+    }
+  }
   buyerNotifyTablesReady = true;
 }
 

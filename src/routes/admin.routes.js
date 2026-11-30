@@ -27,6 +27,7 @@ import {
   otpStatus,
   verifyViewAccountOtp,
 } from "../lib/admin-view-otp.js";
+import { findAdminProducts } from "../lib/merchant-product.js";
 import {
   activateSubscriptionData,
   addMonthsIso,
@@ -949,14 +950,8 @@ router.get("/products", async (req, res) => {
     const shopId = String(req.query.shopId || "").trim();
     const q = String(req.query.q || "").trim().toLowerCase();
 
-    const products = await prisma.product.findMany({
-      where: shopId ? { shopId } : undefined,
-      include: {
-        shop: { select: { id: true, name: true, status: true } },
-      },
-      orderBy: [{ updatedAt: "desc" }],
-      take: 2000,
-    });
+    /** Explicit select + fallback — full findMany dies if foodInfoJson/description missing. */
+    const products = await findAdminProducts({ shopId, take: 2000 });
 
     const sales = await prisma.orderLine.groupBy({
       by: ["productId"],

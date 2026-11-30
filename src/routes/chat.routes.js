@@ -278,7 +278,8 @@ router.post(
         res,
         {
           threadId: result.thread.id,
-          message: publicMessage(msg, result.thread.merchantLastReadAt),
+          /** New outbound — merchant has not read it yet (avoid stale peerLastReadAt). */
+          message: publicMessage(msg, null),
         },
         { created: true },
       );

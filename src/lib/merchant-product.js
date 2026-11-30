@@ -98,6 +98,101 @@ export async function findBuyerProduct(args = {}) {
   return run(false);
 }
 
+/** Admin products table — never SELECT foodInfoJson/description (Hostinger drift). */
+const adminProductSelect = {
+  id: true,
+  name: true,
+  imageUrl: true,
+  priceKs: true,
+  stock: true,
+  active: true,
+  barcode: true,
+  shopId: true,
+  viewsWebsite: true,
+  viewsApp: true,
+  viewsQr: true,
+  updatedAt: true,
+  createdAt: true,
+  shop: { select: { id: true, name: true, status: true } },
+};
+
+/**
+ * Platform admin product list — survives missing Product.foodInfoJson (or legacy
+ * description) columns the same way merchant/mall loaders do.
+ */
+export async function findAdminProducts(opts = {}) {
+  const take = Math.min(5000, Math.max(1, Number(opts.take) || 2000));
+  const shopId = String(opts.shopId || "").trim();
+  const where = shopId ? { shopId } : undefined;
+
+  await ensureProductFoodInfoColumn().catch(() => {});
+
+  async function viaPrisma() {
+    return prisma.product.findMany({
+      where,
+      select: adminProductSelect,
+      orderBy: [{ updatedAt: "desc" }],
+      take,
+    });
+  }
+
+  try {
+    return await viaPrisma();
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+
+  await ensureProductFoodInfoColumn().catch(() => {});
+
+  try {
+    return await viaPrisma();
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+
+  let sql = `
+    SELECT
+      p.\`id\`, p.\`name\`, p.\`imageUrl\`, p.\`priceKs\`, p.\`stock\`, p.\`active\`,
+      p.\`barcode\`, p.\`shopId\`,
+      COALESCE(p.\`viewsWebsite\`, 0) AS viewsWebsite,
+      COALESCE(p.\`viewsApp\`, 0) AS viewsApp,
+      COALESCE(p.\`viewsQr\`, 0) AS viewsQr,
+      p.\`updatedAt\`, p.\`createdAt\`,
+      s.\`id\` AS shopRelId, s.\`name\` AS shopRelName, s.\`status\` AS shopRelStatus
+    FROM \`Product\` p
+    LEFT JOIN \`Shop\` s ON s.\`id\` = p.\`shopId\`
+  `;
+  const params = [];
+  if (shopId) {
+    sql += ` WHERE p.\`shopId\` = ?`;
+    params.push(shopId);
+  }
+  sql += ` ORDER BY p.\`updatedAt\` DESC LIMIT ${take}`;
+  const rows = await prisma.$queryRawUnsafe(sql, ...params);
+  return (Array.isArray(rows) ? rows : []).map((r) => ({
+    id: String(r.id),
+    name: String(r.name || ""),
+    imageUrl: r.imageUrl ? String(r.imageUrl) : null,
+    priceKs: Number(r.priceKs) || 0,
+    stock: Number(r.stock) || 0,
+    active: r.active !== 0 && r.active !== false,
+    barcode: r.barcode ? String(r.barcode) : null,
+    shopId: String(r.shopId || ""),
+    viewsWebsite: Number(r.viewsWebsite) || 0,
+    viewsApp: Number(r.viewsApp) || 0,
+    viewsQr: Number(r.viewsQr) || 0,
+    updatedAt: r.updatedAt ? new Date(r.updatedAt) : new Date(0),
+    createdAt: r.createdAt ? new Date(r.createdAt) : new Date(0),
+    shop: r.shopRelId
+      ? {
+          id: String(r.shopRelId),
+          name: String(r.shopRelName || r.shopRelId),
+          status: r.shopRelStatus ? String(r.shopRelStatus) : null,
+        }
+      : null,
+  }));
+}
+
 /**
  * Load shop products even when Hostinger is missing Product.foodInfoJson.
  * Tries Prisma → ensure column → Prisma → raw SELECT * fallback.
