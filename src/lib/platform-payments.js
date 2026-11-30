@@ -66,9 +66,9 @@ export const BUILTIN_PLATFORM_PAYMENTS = [
   },
   {
     id: "cash",
-    label: "Cash (in-store)",
-    shortLabel: "Cash",
-    subtitle: "POS / in-store cash",
+    label: "Pay at store",
+    shortLabel: "Pay at store",
+    subtitle: "Pickup only — buyer pays cash when collecting at the shop",
     needsQr: false,
     active: true,
     builtin: true,

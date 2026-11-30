@@ -292,6 +292,26 @@ async function createOrderPayload(
   }
 
   const { isPlatformPaymentActive } = await import("../lib/platform-payments.js");
+  /**
+   * Pay at store (`cash`) is pickup-only.
+   * If pickup + COD and the shop has Pay at store On, store as `cash`.
+   */
+  if (b.fulfillment === "pickup" && b.payment === "cod") {
+    const cashOn =
+      (await isPlatformPaymentActive("cash")) &&
+      (await prisma.shopPaymentMethod.findFirst({
+        where: { shopId: b.shopId, method: "cash", enabled: true },
+      }));
+    if (cashOn) b.payment = "cash";
+  }
+  if (b.payment === "cash" && b.fulfillment !== "pickup") {
+    return {
+      error: {
+        status: 400,
+        message: "Pay at store is only available for pickup orders",
+      },
+    };
+  }
   if (!(await isPlatformPaymentActive(b.payment))) {
     return {
       error: { status: 400, message: `Payment ${b.payment} is not available` },
@@ -304,7 +324,8 @@ async function createOrderPayload(
   const anyPayments = await prisma.shopPaymentMethod.count({
     where: { shopId: b.shopId },
   });
-  if (anyPayments > 0 && !paymentOk && b.payment !== "cash") {
+  /** POS / pickup cash still needs the method On once the shop has payment rows. */
+  if (anyPayments > 0 && !paymentOk) {
     return {
       error: { status: 400, message: `Payment ${b.payment} is not enabled` },
     };
