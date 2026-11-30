@@ -280,6 +280,43 @@ export async function loadShopProductById(shopId, productId) {
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
 
+/**
+ * Prisma product.update that survives missing Product.foodInfoJson on Hostinger.
+ * Sell-channel toggles still send foodInfo in the full body — without this,
+ * Marketplace/App toggles return "Could not update product".
+ */
+export async function updateShopProduct(productId, data) {
+  await ensureProductFoodInfoColumn().catch(() => {});
+
+  async function run(payload) {
+    return prisma.product.update({
+      where: { id: productId },
+      data: payload,
+    });
+  }
+
+  try {
+    return await run(data);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+
+  await ensureProductFoodInfoColumn().catch(() => {});
+
+  try {
+    return await run(data);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+
+  /** Column still missing — drop foodInfoJson so channel / price patches succeed. */
+  if (data && typeof data === "object" && "foodInfoJson" in data) {
+    const { foodInfoJson: _drop, ...rest } = data;
+    return run(rest);
+  }
+  throw new Error("Product update failed (unknown column)");
+}
+
 export function parseAttributes(raw) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw;
   if (typeof raw === "string" && raw.trim()) {

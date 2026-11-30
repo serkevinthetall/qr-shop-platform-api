@@ -9,6 +9,7 @@ import {
   loadShopProducts,
   productWriteData,
   publicMerchantProduct,
+  updateShopProduct,
 } from "../lib/merchant-product.js";
 import { resolveListingMode } from "../lib/shop-channels.js";
 import { recordStockAdjustMove } from "../lib/stock-moves.js";
@@ -299,38 +300,51 @@ router.post("/products", async (req, res) => {
       }
     }
 
-    const row = await prisma.product.create({
-      data: {
-        shopId,
-        name: data.name,
-        priceKs: data.priceKs ?? 0,
-        priceB2bKs: data.priceB2bKs ?? null,
-        wholesaleMinQty: data.wholesaleMinQty ?? null,
-        compareAtKs: data.compareAtKs ?? null,
-        costKs: data.costKs ?? null,
-        stock: data.stock ?? 0,
-        categoryId,
-        badge,
-        imageUrl: data.imageUrl ?? null,
-        barcode: data.barcode ?? null,
-        uom: data.uom ?? "piece",
-        purchaseUom: data.purchaseUom ?? "piece",
-        uomFactor: data.uomFactor ?? 1,
-        templateId: data.templateId ?? null,
-        attributesJson:
-          data.attributesJson ??
-          (parsed.data.attributes
-            ? JSON.stringify(parsed.data.attributes)
-            : "{}"),
-        foodInfoJson: data.foodInfoJson ?? "{}",
-        active: published,
-        /** Published → shop website; mall/app only when those flags are on. */
-        sellOnOwnPage: published,
-        sellOnMarketplace,
-        sellOnApp,
-        showOnWebsite: published || sellOnMarketplace || sellOnApp,
-      },
-    });
+    const createPayload = {
+      shopId,
+      name: data.name,
+      priceKs: data.priceKs ?? 0,
+      priceB2bKs: data.priceB2bKs ?? null,
+      wholesaleMinQty: data.wholesaleMinQty ?? null,
+      compareAtKs: data.compareAtKs ?? null,
+      costKs: data.costKs ?? null,
+      stock: data.stock ?? 0,
+      categoryId,
+      badge,
+      imageUrl: data.imageUrl ?? null,
+      barcode: data.barcode ?? null,
+      uom: data.uom ?? "piece",
+      purchaseUom: data.purchaseUom ?? "piece",
+      uomFactor: data.uomFactor ?? 1,
+      templateId: data.templateId ?? null,
+      attributesJson:
+        data.attributesJson ??
+        (parsed.data.attributes
+          ? JSON.stringify(parsed.data.attributes)
+          : "{}"),
+      foodInfoJson: data.foodInfoJson ?? "{}",
+      active: published,
+      /** Published → shop website; mall/app only when those flags are on. */
+      sellOnOwnPage: published,
+      sellOnMarketplace,
+      sellOnApp,
+      showOnWebsite: published || sellOnMarketplace || sellOnApp,
+    };
+
+    let row;
+    try {
+      await ensureProductFoodInfoColumn().catch(() => {});
+      row = await prisma.product.create({ data: createPayload });
+    } catch (createErr) {
+      const msg = String(createErr?.message || createErr || "");
+      const unknownCol =
+        createErr?.code === "P2022" ||
+        /unknown column/i.test(msg) ||
+        /foodInfoJson/i.test(msg);
+      if (!unknownCol) throw createErr;
+      const { foodInfoJson: _drop, ...withoutFood } = createPayload;
+      row = await prisma.product.create({ data: withoutFood });
+    }
     notifyBuyersProductBadge(row, {
       previousBadge: null,
       previousSellOnApp: false,
@@ -349,9 +363,7 @@ router.put("/products/:id", async (req, res) => {
     if (!shopId) return;
     if (!requireShopOwner(req, res)) return;
 
-    const existing = await prisma.product.findFirst({
-      where: { id: req.params.id, shopId },
-    });
+    const existing = await loadShopProductById(shopId, req.params.id);
     if (!existing) return fail(res, 404, "Product not found");
 
     const data = productWriteData(req.body, { partial: true });
@@ -456,10 +468,7 @@ router.put("/products/:id", async (req, res) => {
       }
     }
 
-    const row = await prisma.product.update({
-      where: { id: existing.id },
-      data,
-    });
+    const row = await updateShopProduct(existing.id, data);
     const badgeChanged =
       data.badge !== undefined ||
       data.sellOnApp === true ||
@@ -486,9 +495,7 @@ router.patch("/products/:id/stock", async (req, res) => {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
 
-    const existing = await prisma.product.findFirst({
-      where: { id: req.params.id, shopId },
-    });
+    const existing = await loadShopProductById(shopId, req.params.id);
     if (!existing) return fail(res, 404, "Product not found");
 
     const prev = existing.stock;
@@ -505,10 +512,7 @@ router.patch("/products/:id/stock", async (req, res) => {
       return fail(res, 400, "Invalid stock value");
     }
 
-    const row = await prisma.product.update({
-      where: { id: existing.id },
-      data: { stock: next },
-    });
+    const row = await updateShopProduct(existing.id, { stock: next });
     try {
       await recordStockAdjustMove({
         shopId,
@@ -533,9 +537,7 @@ router.delete("/products/:id", async (req, res) => {
     if (!shopId) return;
     if (!requireShopOwner(req, res)) return;
 
-    const existing = await prisma.product.findFirst({
-      where: { id: req.params.id, shopId },
-    });
+    const existing = await loadShopProductById(shopId, req.params.id);
     if (!existing) return fail(res, 404, "Product not found");
 
     const hard = req.query.hard === "1" || req.query.hard === "true";
@@ -549,15 +551,12 @@ router.delete("/products/:id", async (req, res) => {
       return ok(res, { id: existing.id, deleted: true });
     }
 
-    const row = await prisma.product.update({
-      where: { id: existing.id },
-      data: {
-        active: false,
-        showOnWebsite: false,
-        sellOnOwnPage: false,
-        sellOnMarketplace: false,
-        sellOnApp: false,
-      },
+    const row = await updateShopProduct(existing.id, {
+      active: false,
+      showOnWebsite: false,
+      sellOnOwnPage: false,
+      sellOnMarketplace: false,
+      sellOnApp: false,
     });
     return ok(res, publicMerchantProduct(row));
   } catch (err) {
