@@ -62,27 +62,47 @@ async function wholesaleShopIdsForReq(req) {
 
 /**
  * GET /api/app/catalog/categories
+ * Only categories that have ≥1 active sellOnApp product from an approved shop
+ * (same visibility gate as GET /api/app/catalog). Empty categories stay hidden
+ * from QR App home chips.
  */
 router.get("/categories", async (_req, res) => {
   try {
     await ensureCategoriesSeeded();
+
+    const used = await prisma.product.groupBy({
+      by: ["categoryId"],
+      where: {
+        AND: [
+          { ...sellChannelWhere("app") },
+          { categoryId: { not: null } },
+          { categoryId: { not: "" } },
+          { shop: appShopGate },
+        ],
+      },
+    });
+    const usedIds = used
+      .map((r) => (r.categoryId != null ? String(r.categoryId).trim() : ""))
+      .filter(Boolean);
+
+    if (!usedIds.length) {
+      return ok(res, []);
+    }
+
     const rows = await prisma.category.findMany({
-      where: { active: true },
+      where: { active: true, id: { in: usedIds } },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     });
-    if (rows.length) {
-      return ok(
-        res,
-        rows.map((c) => ({
-          id: c.id,
-          name: c.name,
-          nameMy: c.nameMy ?? undefined,
-          icon: c.icon ?? undefined,
-          imageUrl: c.imageUrl ?? "",
-        })),
-      );
-    }
-    return ok(res, defaultCategories());
+    return ok(
+      res,
+      rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        nameMy: c.nameMy ?? undefined,
+        icon: c.icon ?? undefined,
+        imageUrl: c.imageUrl ?? "",
+      })),
+    );
   } catch (err) {
     console.error("app catalog categories", err);
     return ok(res, defaultCategories());
