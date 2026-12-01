@@ -500,6 +500,18 @@ async function createOrderPayload(
     });
   });
 
+  /**
+   * Stock was reserved (decremented) in the transaction above.
+   * Log the OUT move now so Inventory / Stock moves match Product.stock
+   * without waiting for ready/complete (those stages must not decrement again).
+   */
+  try {
+    const { recordOrderStockOut } = await import("../lib/stock-moves.js");
+    await recordOrderStockOut(order, { adjustStock: false });
+  } catch (e) {
+    console.warn("order create stock move", e);
+  }
+
   publishOrderEvent(order, "created");
   notifyShopNewOrder(order);
   notifyBuyerOrderPlaced({
