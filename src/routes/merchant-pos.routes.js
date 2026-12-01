@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { ok, fail } from "../lib/response.js";
+import { ok, fail, failInsufficientStock } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail } from "../lib/merchant-auth.js";
 import { normalizePhone } from "../lib/phone.js";
@@ -69,7 +69,11 @@ router.post("/pos/charge", async (req, res) => {
         return fail(res, 400, `Product not found: ${line.productId}`);
       }
       if (product.stock < line.qty) {
-        return fail(res, 400, `Not enough stock for ${product.name}`);
+        return failInsufficientStock(
+          res,
+          product.name,
+          Math.max(0, Math.floor(Number(product.stock) || 0)),
+        );
       }
       const unitKs =
         line.unitKs != null
@@ -145,7 +149,12 @@ router.post("/pos/charge", async (req, res) => {
     return ok(res.status(201), order);
   } catch (err) {
     if (String(err?.message || "").startsWith("STOCK:")) {
-      return fail(res, 400, `Not enough stock for ${err.message.slice(6)}`);
+      const payload = String(err.message).slice(6);
+      const pipe = payload.lastIndexOf("|");
+      const name = (pipe >= 0 ? payload.slice(0, pipe) : payload).trim() || "item";
+      const available =
+        pipe >= 0 ? Math.max(0, Math.floor(Number(payload.slice(pipe + 1)) || 0)) : 0;
+      return failInsufficientStock(res, name, available);
     }
     console.error("merchant pos charge", err);
     return fail(res, 500, "Could not complete POS sale", "db_error");

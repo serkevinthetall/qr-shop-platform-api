@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { ok, fail } from "../lib/response.js";
+import {
+  ok,
+  fail,
+  failInsufficientStock,
+  insufficientStockMessage,
+} from "../lib/response.js";
 import {
   requireAuth,
   requireGuest,
@@ -30,6 +35,27 @@ import {
   shouldStockOutForStage,
   withNormalizedStage,
 } from "../lib/order-stage.js";
+
+/** Parse `STOCK:name|available` from transaction races. */
+function respondStockError(res, errMessage) {
+  const payload = String(errMessage || "").slice(6);
+  const pipe = payload.lastIndexOf("|");
+  const name = (pipe >= 0 ? payload.slice(0, pipe) : payload).trim() || "item";
+  const available =
+    pipe >= 0 ? Math.max(0, Math.floor(Number(payload.slice(pipe + 1)) || 0)) : 0;
+  return failInsufficientStock(res, name, available);
+}
+
+function respondOrderError(res, error) {
+  if (error?.code === "insufficient_stock") {
+    const available = error.details?.available;
+    const name = error.details?.productName || error.message;
+    if (available != null || error.details?.productName) {
+      return failInsufficientStock(res, name, available ?? 0);
+    }
+  }
+  return fail(res, error.status || 400, error.message, error.code, error.details);
+}
 
 /**
  * Catalog / Marketplace / App must match Merchant Sell On toggles at checkout too
@@ -184,10 +210,13 @@ async function resolveLines(shopId, channel, rawLines, sellWhere = { active: tru
         };
       }
       if (product.stock < qty) {
+        const available = Math.max(0, Math.floor(Number(product.stock) || 0));
         return {
           error: {
             status: 400,
-            message: `Not enough stock for ${product.name}`,
+            message: insufficientStockMessage(product.name, available),
+            code: "insufficient_stock",
+            details: { productName: product.name, available },
           },
         };
       }
@@ -425,7 +454,13 @@ async function createOrderPayload(
         data: { stock: { decrement: line.qty } },
       });
       if (updated.count !== 1) {
-        throw new Error(`STOCK:${line.productName}`);
+        const row = await tx.product.findUnique({
+          where: { id: line.productId },
+          select: { name: true, stock: true },
+        });
+        const name = row?.name || line.productName;
+        const available = Math.max(0, Math.floor(Number(row?.stock) || 0));
+        throw new Error(`STOCK:${name}|${available}`);
       }
     }
     const code = await allocateOrderCode(tx, b.fulfillment);
@@ -549,6 +584,8 @@ router.post("/checkout", requireAuth, async (req, res) => {
           throw Object.assign(new Error(result.error.message), {
             status: result.error.status,
             softFail: true,
+            code: result.error.code,
+            details: result.error.details,
           });
         }
         created.push(result.order);
@@ -578,7 +615,12 @@ router.post("/checkout", requireAuth, async (req, res) => {
           }
         }
         if (pkgErr?.softFail) {
-          return fail(res, pkgErr.status || 400, pkgErr.message);
+          return respondOrderError(res, {
+            status: pkgErr.status || 400,
+            message: pkgErr.message,
+            code: pkgErr.code,
+            details: pkgErr.details,
+          });
         }
         throw pkgErr;
       }
@@ -595,7 +637,7 @@ router.post("/checkout", requireAuth, async (req, res) => {
     );
   } catch (err) {
     if (String(err.message || "").startsWith("STOCK:")) {
-      return fail(res, 400, `Not enough stock for ${err.message.slice(6)}`);
+      return respondStockError(res, err.message);
     }
     console.error("checkout", err);
     return fail(res, 500, "Checkout failed", "db_error");
@@ -626,12 +668,12 @@ router.post("/guest", requireGuest, async (req, res) => {
       requirePhoneB2bGate: true,
     });
     if (result.error) {
-      return fail(res, result.error.status, result.error.message);
+      return respondOrderError(res, result.error);
     }
     return ok(res, withNormalizedStage(result.order), { created: true, guest: true });
   } catch (err) {
     if (String(err.message || "").startsWith("STOCK:")) {
-      return fail(res, 400, `Not enough stock for ${err.message.slice(6)}`);
+      return respondStockError(res, err.message);
     }
     console.error("guest order", err);
     return fail(res, 500, "Could not place guest order", "db_error");
@@ -684,12 +726,12 @@ router.post("/", requireAuth, requireRole("buyer"), async (req, res) => {
       },
     );
     if (result.error) {
-      return fail(res, result.error.status, result.error.message);
+      return respondOrderError(res, result.error);
     }
     return ok(res, withNormalizedStage(result.order), { created: true });
   } catch (err) {
     if (String(err.message || "").startsWith("STOCK:")) {
-      return fail(res, 400, `Not enough stock for ${err.message.slice(6)}`);
+      return respondStockError(res, err.message);
     }
     console.error("place order", err);
     return fail(res, 500, "Could not place order", "db_error");
