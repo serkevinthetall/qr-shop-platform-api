@@ -224,11 +224,10 @@ router.post(
         return fail(res, result.error.status, result.error.message);
       }
 
-      const text =
-        String(parsed.data.text || "").trim() ||
-        (parsed.data.productName
-          ? `I'd like to ask about ${String(parsed.data.productName).trim()}`
-          : "");
+      const productName = parsed.data.productName?.trim() || null;
+      // Product card alone is enough — do not invent "ask about …" body text.
+      const text = String(parsed.data.text || "").trim();
+      const preview = (text || productName || "").slice(0, 240);
       const msg = await prisma.$transaction(async (tx) => {
         const created = await tx.chatMessage.create({
           data: {
@@ -236,7 +235,7 @@ router.post(
             from: "buyer",
             text,
             productId: parsed.data.productId || null,
-            productName: parsed.data.productName?.trim() || null,
+            productName,
             productImageUrl: parsed.data.productImageUrl?.trim() || null,
             productPriceLabel: parsed.data.productPriceLabel?.trim() || null,
           },
@@ -245,7 +244,7 @@ router.post(
         await tx.chatThread.update({
           where: { id: result.thread.id },
           data: {
-            lastMessage: text.slice(0, 240),
+            lastMessage: preview,
             lastAt: now,
             buyerLastReadAt: now,
             buyerHiddenAt: null,
@@ -270,7 +269,7 @@ router.post(
         shopId: result.thread.shopId,
         threadId: result.thread.id,
         buyerName: result.thread.buyerName || buyer.name,
-        text,
+        text: preview,
         productImageUrl: parsed.data.productImageUrl?.trim() || null,
       });
 

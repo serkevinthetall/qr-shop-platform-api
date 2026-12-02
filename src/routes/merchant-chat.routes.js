@@ -135,15 +135,13 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
     });
     if (!thread) return fail(res, 404, "Chat not found");
 
-    const text =
-      String(parsed.data.text || "").trim() ||
-      (parsed.data.productName
-        ? `Shared: ${String(parsed.data.productName).trim()}`
-        : "");
+    // Product card alone is enough — do not invent "Shared: …" body text.
+    const text = String(parsed.data.text || "").trim();
     const productId = parsed.data.productId?.trim() || null;
     const productName = parsed.data.productName?.trim() || null;
     const productImageUrl = parsed.data.productImageUrl?.trim() || null;
     const productPriceLabel = parsed.data.productPriceLabel?.trim() || null;
+    const preview = (text || productName || "").slice(0, 240);
 
     const msg = await prisma.$transaction(async (tx) => {
       const created = await tx.chatMessage.create({
@@ -161,7 +159,7 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
       await tx.chatThread.update({
         where: { id: thread.id },
         data: {
-          lastMessage: text.slice(0, 240),
+          lastMessage: preview,
           lastAt: now,
           merchantLastReadAt: now,
           buyerHiddenAt: null,
@@ -188,7 +186,7 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
         shopId,
         threadId: thread.id,
         shopName: thread.shop?.name || null,
-        text,
+        text: preview,
       });
     }
 
