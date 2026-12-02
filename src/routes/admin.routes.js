@@ -12,6 +12,7 @@ import {
   publicAnnouncement,
   toDbFields,
 } from "../lib/announcement.js";
+import { notifyAnnouncementPublished } from "../lib/announce-notify.js";
 import {
   ensureBuiltinPlatformPayments,
   listPlatformPayments,
@@ -632,10 +633,16 @@ router.post("/announcements", async (req, res) => {
     if (!fields.title) return fail(res, 400, "title required");
 
     if (b.id) {
+      const existing = await prisma.announcement.findUnique({
+        where: { id: b.id },
+      });
       const row = await prisma.announcement.upsert({
         where: { id: b.id },
         create: { id: b.id, ...fields, authorName },
         update: { ...fields, authorName },
+      });
+      notifyAnnouncementPublished(row, {
+        wasPublished: Boolean(existing?.published),
       });
       return ok(res, publicAnnouncement(row), { created: true });
     }
@@ -643,6 +650,7 @@ router.post("/announcements", async (req, res) => {
     const row = await prisma.announcement.create({
       data: { ...fields, authorName },
     });
+    notifyAnnouncementPublished(row, { wasPublished: false });
     return ok(res, publicAnnouncement(row), { created: true });
   } catch (err) {
     console.error("admin announcement create", err);
@@ -684,6 +692,9 @@ router.put("/announcements/:id", async (req, res) => {
       where: { id: existing.id },
       data: fields,
     });
+    notifyAnnouncementPublished(row, {
+      wasPublished: Boolean(existing.published),
+    });
     return ok(res, publicAnnouncement(row));
   } catch (err) {
     console.error("admin announcement update", err);
@@ -705,6 +716,9 @@ router.patch("/announcements/:id/publish", async (req, res) => {
     const row = await prisma.announcement.update({
       where: { id: existing.id },
       data: { published },
+    });
+    notifyAnnouncementPublished(row, {
+      wasPublished: Boolean(existing.published),
     });
     return ok(res, publicAnnouncement(row));
   } catch (err) {

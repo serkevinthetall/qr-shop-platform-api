@@ -55,6 +55,16 @@ function mapRow(r) {
       create_date: when,
     };
   }
+  if (kind === "announcement") {
+    return {
+      id: r.id,
+      type: "announcement",
+      title: r.title || undefined,
+      body: r.body || undefined,
+      date: when,
+      create_date: when,
+    };
+  }
   return {
     id: r.id,
     type: kind === "coupon" ? "coupon" : "product",
