@@ -504,8 +504,8 @@ model ShopDelivery {
   pickupEnabled   Boolean @default(true)
   deliveryEnabled Boolean @default(false)
   /**
-   * Out-of-state courier. Checkout shows Express when buyer township
-   * state is listed in zonesJson.expressStates and ≠ shop home state.
+   * Express courier. Checkout shows Express when buyer township state is
+   * listed in zonesJson.expressStates (same or other state).
    */
   expressEnabled  Boolean @default(false)
   /** @deprecated Prefer zonesJson.expressStates */

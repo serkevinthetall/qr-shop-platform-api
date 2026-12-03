@@ -122,6 +122,9 @@ router.get("/:id/delivery", async (req, res) => {
     return ok(res, {
       shopId: shop.id,
       shopName: shop.name,
+      phone: shop.phone || shop.phone2 || null,
+      location: shop.location || null,
+      township: shop.township || null,
       deliveryEnabled: Boolean(delivery?.deliveryEnabled),
       pickupEnabled: delivery?.pickupEnabled !== false,
       expressEnabled: Boolean(delivery?.expressEnabled),
@@ -169,6 +172,9 @@ router.get("/:id/delivery-quote", async (req, res) => {
     return ok(res, {
       shopId: shop.id,
       shopName: shop.name,
+      phone: shop.phone || shop.phone2 || null,
+      location: shop.location || null,
+      township: shop.township || null,
       townshipId,
       townshipName: townshipLabel(township),
       postalCode: township.postalCode,

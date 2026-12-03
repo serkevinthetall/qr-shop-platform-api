@@ -179,7 +179,13 @@ export async function getExpressFeeForState(shopId, buyerState) {
 }
 
 /**
- * Resolve what Marketplace may offer for a buyer township.
+ * Resolve what Marketplace / QR App may offer for a buyer township.
+ *
+ * - Delivery: township is in the shop’s local zones.
+ * - Express: only when Delivery does NOT cover this township, and buyer
+ *   state is on the shop’s express list.
+ * - Pickup: same state as shop home only (never other states).
+ * - contactShop: township known but no Delivery / Express / Pickup.
  */
 export async function resolveDeliveryOptions(shopId, buyerTownshipId) {
   const delivery = await prisma.shopDelivery.findUnique({ where: { shopId } });
@@ -207,17 +213,12 @@ export async function resolveDeliveryOptions(shopId, buyerTownshipId) {
       : null;
   const inExpressState = expressFee != null;
 
-  /** Local delivery only when same state (or home unknown) and in zone. */
-  const canDelivery =
-    deliveryEnabled && inZone && (sameState === true || sameState === null);
-  /**
-   * Express: merchant enabled + buyer state listed + out of home state
-   * (or home unknown and not in a local zone).
-   */
-  const canExpress =
-    expressEnabled &&
-    inExpressState &&
-    (sameState === false || (sameState === null && !inZone));
+  const canDelivery = deliveryEnabled && inZone;
+  /** Express fills gaps — never alongside Delivery for the same township. */
+  const canExpress = expressEnabled && inExpressState && !inZone;
+  const canPickup = pickupEnabled && sameState === true;
+
+  const contactShop = Boolean(buyerTownshipId) && !canDelivery && !canExpress && !canPickup;
 
   return {
     homeState,
@@ -228,12 +229,11 @@ export async function resolveDeliveryOptions(shopId, buyerTownshipId) {
     pickupEnabled,
     deliveryEnabled,
     expressEnabled,
-    canPickup: pickupEnabled,
+    canPickup,
     canDelivery,
     canExpress,
     deliveryFeeKs: canDelivery ? zoneFee : null,
     expressFeeKs: canExpress ? expressFee : null,
-    /** Same-state but outside zones → contact shop (still offer pickup). */
-    contactShop: sameState === true && deliveryEnabled && !inZone,
+    contactShop,
   };
 }

@@ -432,13 +432,46 @@ async function createOrderPayload(
     }
     if (!address) address = profileAddressLine;
   } else if (b.fulfillment === "pickup") {
-    // Pickup: no delivery fee / township. Stamp profile address for merchant contact only.
+    // Pickup: free, same-state only. Keep township for gate; stamp shop location on address.
     deliveryFeeKs = 0;
-    townshipId = null;
-    townshipName = null;
-    if (!address || /pickup/i.test(address)) {
-      address = profileAddressLine || address || "Pickup at shop";
+    if (!townshipId && profileTownship) townshipId = profileTownship;
+    if (!townshipId) {
+      return {
+        error: {
+          status: 400,
+          message: "Pickup needs your township — update checkout location",
+        },
+      };
     }
+    const township = await prisma.township.findUnique({ where: { id: townshipId } });
+    if (!township?.active) {
+      return { error: { status: 400, message: "Township is not published" } };
+    }
+    townshipName = townshipName || townshipLabel(township);
+    const opts = await resolveDeliveryOptions(b.shopId, townshipId);
+    if (!opts.canPickup) {
+      return {
+        error: {
+          status: 400,
+          message:
+            opts.sameState === false
+              ? "Pickup is only available in the shop’s state — choose delivery or express"
+              : "Pickup is not available for this location",
+        },
+      };
+    }
+    const shopRow = await prisma.shop.findUnique({
+      where: { id: b.shopId },
+      select: { name: true, location: true, township: true },
+    });
+    const shopLine = [shopRow?.location, shopRow?.township]
+      .map((x) => String(x || "").trim())
+      .filter(Boolean)
+      .join(", ");
+    address =
+      shopLine ||
+      (shopRow?.name ? `Pickup at ${shopRow.name}` : null) ||
+      "Pickup at shop";
   }
 
   const priced = pricedEarly;
