@@ -39,7 +39,13 @@ async function buyerPushTokens() {
   return rows || [];
 }
 
-async function insertBuyerBroadcast({ title, body, announcementId }) {
+async function insertBuyerBroadcast({
+  title,
+  body,
+  titleMy,
+  bodyMy,
+  announcementId,
+}) {
   await ensureBuyerNotifyTables();
   const id = newId("bn");
   const dataJson = JSON.stringify({
@@ -57,22 +63,22 @@ async function insertBuyerBroadcast({ title, body, announcementId }) {
     "announcement",
     title,
     body,
-    title,
-    body,
+    titleMy || title,
+    bodyMy || body,
     dataJson,
   );
   return id;
 }
 
-async function pushBuyerTokens(tokens, { title, body, data }) {
+async function pushBuyerTokens(tokens, { title, body, titleMy, bodyMy, data }) {
   if (!tokens.length) return { sent: 0 };
   const messages = tokens.map((row) => {
     const lang = String(row.language || "my").toLowerCase();
     const useMy = lang.startsWith("my");
     return withDeliveryDefaults({
       to: row.token,
-      title: useMy ? title : title,
-      body: useMy ? body : body,
+      title: useMy ? titleMy || title : title,
+      body: useMy ? bodyMy || body : body,
       data: data || {},
       channelId: ANDROID_CHANNEL_ID,
     });
@@ -228,13 +234,22 @@ export function notifyAnnouncementPublished(row, { wasPublished = false } = {}) 
 async function notifyAnnouncementPublishedAsync(row) {
   const title = String(row.title || "").trim() || "QR Shop";
   const body = String(row.body || "").trim() || title;
+  /** Admin form is single-language today — keep my fields filled for DevicePushToken.language=my. */
+  const titleMy = String(row.titleMy || row.title || "").trim() || title;
+  const bodyMy = String(row.bodyMy || row.body || "").trim() || body;
   const announcementId = row.id;
-  const data = { kind: "announcement", announcementId };
+  const data = { type: "announcement", kind: "announcement", announcementId };
 
   if (row.sendToCustomers) {
-    await insertBuyerBroadcast({ title, body, announcementId });
+    await insertBuyerBroadcast({
+      title,
+      body,
+      titleMy,
+      bodyMy,
+      announcementId,
+    });
     const tokens = await buyerPushTokens();
-    await pushBuyerTokens(tokens, { title, body, data });
+    await pushBuyerTokens(tokens, { title, body, titleMy, bodyMy, data });
   }
 
   const shopIds = await resolveTargetShopIds(row);

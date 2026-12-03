@@ -31,12 +31,18 @@ function mapRow(r) {
     r.createdAt instanceof Date
       ? r.createdAt.toISOString()
       : String(r.createdAt || "");
+  const title = r.title || undefined;
+  const body = r.body || undefined;
+  const titleMy = r.titleMy || undefined;
+  const bodyMy = r.bodyMy || undefined;
   if (kind === "message") {
     return {
       id: r.id,
       type: "message",
-      title: r.title || undefined,
-      body: r.body || undefined,
+      title,
+      body,
+      title_my: titleMy,
+      body_my: bodyMy,
       thread_id: data.threadId || undefined,
       shop_id: data.shopId || undefined,
       date: when,
@@ -47,8 +53,10 @@ function mapRow(r) {
     return {
       id: r.id,
       type: "order",
-      title: r.title || undefined,
-      body: r.body || undefined,
+      title,
+      body,
+      title_my: titleMy,
+      body_my: bodyMy,
       order_id: data.orderId || undefined,
       order_code: data.orderCode || undefined,
       date: when,
@@ -59,8 +67,10 @@ function mapRow(r) {
     return {
       id: r.id,
       type: "announcement",
-      title: r.title || undefined,
-      body: r.body || undefined,
+      title,
+      body,
+      title_my: titleMy,
+      body_my: bodyMy,
       date: when,
       create_date: when,
     };
@@ -68,6 +78,10 @@ function mapRow(r) {
   return {
     id: r.id,
     type: kind === "coupon" ? "coupon" : "product",
+    title,
+    body,
+    title_my: titleMy,
+    body_my: bodyMy,
     product_id: r.productId || undefined,
     product_name: r.productName || undefined,
     ribbon_name: r.ribbonName || undefined,
@@ -124,21 +138,23 @@ router.post("/register-token", async (req, res) => {
       return fail(res, 400, "Invalid Expo push token");
     }
 
+    /**
+     * Upsert by token only — never collapse other devices for the same userId.
+     * Matching `OR userId` was overwriting device A's token when device B registered.
+     */
     const existing = await prisma.$queryRawUnsafe(
-      `SELECT id FROM DevicePushToken WHERE token = ? OR userId = ? LIMIT 1`,
+      `SELECT id FROM DevicePushToken WHERE token = ? LIMIT 1`,
       expoPushToken,
-      userId,
     );
     const row = Array.isArray(existing) ? existing[0] : null;
     if (row?.id) {
       await prisma.$executeRawUnsafe(
         `
         UPDATE DevicePushToken
-        SET userId = ?, token = ?, platform = ?, language = ?, updatedAt = NOW(3)
+        SET userId = ?, platform = ?, language = ?, updatedAt = NOW(3)
         WHERE id = ?
         `,
         userId,
-        expoPushToken,
         platform,
         language,
         row.id,
