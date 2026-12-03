@@ -253,33 +253,82 @@ export async function listCustomers(opts = {}) {
   let list = [...map.values()];
 
   /**
-   * Platform admin (no shop filter): one-time buyers are mall-wide, not shop-owned.
-   * Merge duplicates and clear shop so Customers never pins them to a chat/QR shop.
+   * Platform admin (no shop filter): include every buyer User (registered App
+   * + one-time login), even with zero orders — Admin “Users” needs who signed up
+   * and who only used name+phone. Clear shop on one-time (not shop-owned).
    */
   if (!shopId) {
-    const oneTimeByPhone = new Map();
-    const others = [];
+    const allBuyers = await prisma.user.findMany({
+      where: { role: "buyer", active: { not: false } },
+      select: {
+        ...buyerSelect,
+        createdAt: true,
+      },
+      take: 5000,
+    });
+    const byPhone = new Map();
     for (const row of list) {
-      if (row.type !== "one_time") {
-        others.push(row);
-        continue;
-      }
-      row.shopId = null;
-      row.shopName = null;
-      const prev = oneTimeByPhone.get(row.phone);
+      const phone = normalizePhone(row.phone);
+      if (!phone) continue;
+      row.shopId = row.type === "one_time" ? null : row.shopId;
+      row.shopName = row.type === "one_time" ? null : row.shopName;
+      const prev = byPhone.get(phone);
       if (!prev) {
-        oneTimeByPhone.set(row.phone, row);
+        byPhone.set(phone, row);
         continue;
       }
-      prev.orderCount += row.orderCount;
-      prev.totalSpentKs += row.totalSpentKs;
-      if (row.name) prev.name = row.name;
-      if (row.email) prev.email = row.email;
-      if (row.buyerId) prev.buyerId = row.buyerId;
-      touchDates(prev, row.lastOrderAt);
-      touchDates(prev, row.firstSeenAt);
+      /** Prefer registered when merging; sum spend from duplicates. */
+      if (row.type === "registered" && prev.type !== "registered") {
+        row.orderCount += prev.orderCount;
+        row.totalSpentKs += prev.totalSpentKs;
+        touchDates(row, prev.lastOrderAt);
+        touchDates(row, prev.firstSeenAt);
+        byPhone.set(phone, row);
+      } else {
+        prev.orderCount += row.orderCount;
+        prev.totalSpentKs += row.totalSpentKs;
+        if (row.email) prev.email = row.email;
+        if (row.buyerId) prev.buyerId = row.buyerId;
+        if (row.name) prev.name = row.name;
+        touchDates(prev, row.lastOrderAt);
+        touchDates(prev, row.firstSeenAt);
+      }
     }
-    list = [...others, ...oneTimeByPhone.values()];
+    for (const b of allBuyers) {
+      const phone = normalizePhone(b.phone);
+      if (!phone) continue;
+      const type = customerTypeFromBuyer(b);
+      const existing = byPhone.get(phone);
+      if (existing) {
+        existing.type = type;
+        existing.buyerId = b.id;
+        if (b.name) existing.name = b.name;
+        if (b.email) existing.email = b.email;
+        if (type === "one_time") {
+          existing.shopId = null;
+          existing.shopName = null;
+          existing.wholesaleAllowed = false;
+        }
+        touchDates(
+          existing,
+          b.createdAt?.toISOString?.() || b.createdAt,
+        );
+        continue;
+      }
+      const row = emptyAgg({
+        phone,
+        name: (b.name || phone).trim(),
+        email: b.email || null,
+        buyerId: b.id,
+        type,
+        shopId: null,
+        shopName: null,
+        source: "account",
+      });
+      touchDates(row, b.createdAt?.toISOString?.() || b.createdAt);
+      byPhone.set(phone, row);
+    }
+    list = [...byPhone.values()];
   }
 
   if (typeFilter === "one_time" || typeFilter === "registered") {
