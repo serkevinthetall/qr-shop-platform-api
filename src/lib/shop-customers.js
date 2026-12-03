@@ -216,12 +216,18 @@ export async function listCustomers(opts = {}) {
     const type = customerTypeFromBuyer(buyer);
     let row = map.get(key);
     if (!row) {
+      /**
+       * GuestPhoneAccess alone must not invent a shop-tagged one-time customer.
+       * One-time login is platform-wide (chat/checkout) — Admin must not show
+       * “that shop” from QR/guest access. Registered buyers added by merchants stay.
+       */
+      if (type !== "registered") continue;
       row = emptyAgg({
         phone,
         name: (buyer?.name || phone).trim(),
         email: buyer?.email || null,
         buyerId: buyer?.id || null,
-        type,
+        type: "registered",
         shopId: a.shopId,
         shopName: shopNameById.get(a.shopId) || null,
         source: "added",
@@ -245,6 +251,37 @@ export async function listCustomers(opts = {}) {
   }
 
   let list = [...map.values()];
+
+  /**
+   * Platform admin (no shop filter): one-time buyers are mall-wide, not shop-owned.
+   * Merge duplicates and clear shop so Customers never pins them to a chat/QR shop.
+   */
+  if (!shopId) {
+    const oneTimeByPhone = new Map();
+    const others = [];
+    for (const row of list) {
+      if (row.type !== "one_time") {
+        others.push(row);
+        continue;
+      }
+      row.shopId = null;
+      row.shopName = null;
+      const prev = oneTimeByPhone.get(row.phone);
+      if (!prev) {
+        oneTimeByPhone.set(row.phone, row);
+        continue;
+      }
+      prev.orderCount += row.orderCount;
+      prev.totalSpentKs += row.totalSpentKs;
+      if (row.name) prev.name = row.name;
+      if (row.email) prev.email = row.email;
+      if (row.buyerId) prev.buyerId = row.buyerId;
+      touchDates(prev, row.lastOrderAt);
+      touchDates(prev, row.firstSeenAt);
+    }
+    list = [...others, ...oneTimeByPhone.values()];
+  }
+
   if (typeFilter === "one_time" || typeFilter === "registered") {
     list = list.filter((r) => r.type === typeFilter);
   }
