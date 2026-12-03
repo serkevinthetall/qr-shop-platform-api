@@ -35,7 +35,7 @@ router.put("/push-token", async (req, res) => {
     if (clear || !token) {
       if (token) {
         await prisma.$executeRawUnsafe(
-          `DELETE FROM DevicePushToken WHERE token = ? OR userId = ?`,
+          `DELETE FROM DevicePushToken WHERE token = ? AND userId = ?`,
           token,
           userId,
         );
@@ -60,21 +60,23 @@ router.put("/push-token", async (req, res) => {
         ? 0
         : 1;
 
+    /**
+     * Upsert by token only — never collapse other devices for the same userId.
+     * Matching `OR userId` was overwriting device A's token when device B registered.
+     */
     const existing = await prisma.$queryRawUnsafe(
-      `SELECT id FROM DevicePushToken WHERE token = ? OR userId = ? LIMIT 1`,
+      `SELECT id FROM DevicePushToken WHERE token = ? LIMIT 1`,
       token,
-      userId,
     );
     const row = Array.isArray(existing) ? existing[0] : null;
     if (row?.id) {
       await prisma.$executeRawUnsafe(
         `
         UPDATE DevicePushToken
-        SET userId = ?, token = ?, platform = ?, notifyOrders = ?, notifyMessages = ?, updatedAt = NOW(3)
+        SET userId = ?, platform = ?, notifyOrders = ?, notifyMessages = ?, updatedAt = NOW(3)
         WHERE id = ?
         `,
         userId,
-        token,
         platform,
         notifyOrders,
         notifyMessages,

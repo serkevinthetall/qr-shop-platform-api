@@ -69,13 +69,14 @@ async function insertNotification({
 }
 
 async function pushToTokens(tokens, { title, body, data, imageUrl }) {
-  if (!tokens.length) return;
+  if (!tokens.length) return { data: [] };
   const messages = tokens.map((row) =>
     withDeliveryDefaults({
       to: row.token,
       title,
       body,
       data: data || {},
+      channelId: "merchant_alerts",
       ...(imageUrl
         ? {
             mutableContent: true,
@@ -103,11 +104,13 @@ async function pushToTokens(tokens, { title, body, data, imageUrl }) {
         }
       }
     }
+    return result;
   } catch (err) {
     console.warn(
       "merchant push",
       String(err?.message || err).slice(0, 240),
     );
+    return { data: [], error: String(err?.message || err).slice(0, 240) };
   }
 }
 
@@ -227,9 +230,30 @@ export async function sendMerchantTestPush(userId) {
     body: "Merchant background push အလုပ်လုပ်နေပါသည်။",
     data: { kind: "test" },
   });
+  const tickets = result?.data || [];
+  if (result?.error) {
+    return {
+      ok: false,
+      error: result.error,
+      tokenCount: rows.length,
+      tickets,
+    };
+  }
+  const ticketErr = tickets.find((t) => t?.status === "error");
+  if (ticketErr) {
+    return {
+      ok: false,
+      error:
+        ticketErr.message ||
+        ticketErr.details?.error ||
+        "Expo rejected the test push",
+      tokenCount: rows.length,
+      tickets,
+    };
+  }
   return {
     ok: true,
     tokenCount: rows.length,
-    tickets: result?.data || [],
+    tickets,
   };
 }
