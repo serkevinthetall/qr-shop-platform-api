@@ -2,7 +2,11 @@
  * Merchant in-app notifications + Expo push (orders / buyer messages).
  */
 import { prisma } from "./prisma.js";
-import { sendExpoPushMessages, withDeliveryDefaults } from "./expo-push.js";
+import {
+  fetchExpoPushReceipts,
+  sendExpoPushMessages,
+  withDeliveryDefaults,
+} from "./expo-push.js";
 import { ensureMerchantNotifyTables } from "./ensure-schema.js";
 
 function formatKs(n) {
@@ -251,9 +255,40 @@ export async function sendMerchantTestPush(userId) {
       tickets,
     };
   }
+
+  const ticketIds = tickets.map((t) => t?.id).filter(Boolean);
+  let receipts = {};
+  try {
+    const receiptResult = await fetchExpoPushReceipts(ticketIds, {
+      waitMs: 2500,
+    });
+    receipts = receiptResult.data || {};
+  } catch (err) {
+    console.warn(
+      "merchant test-push receipts",
+      String(err?.message || err).slice(0, 200),
+    );
+  }
+  const receiptErr = Object.values(receipts).find(
+    (r) => r && r.status === "error",
+  );
+  if (receiptErr) {
+    return {
+      ok: false,
+      error:
+        receiptErr.message ||
+        receiptErr.details?.error ||
+        "Apple/Google rejected the push",
+      tokenCount: rows.length,
+      tickets,
+      receipts,
+    };
+  }
+
   return {
     ok: true,
     tokenCount: rows.length,
     tickets,
+    receipts,
   };
 }
