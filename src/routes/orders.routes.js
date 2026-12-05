@@ -299,6 +299,21 @@ async function createOrderPayload(
     return { error: { status: 400, message: "Shop is not available for orders" } };
   }
 
+  const isPos =
+    String(source || "") === "pos" || String(clientSurface || "") === "instore";
+  /**
+   * Account Off → no public buy (mall / app / shop website).
+   * POS / in-store still allowed.
+   */
+  if (!isPos && shop.websitePublished === false) {
+    return {
+      error: {
+        status: 403,
+        message: "This shop is closed — ordering is disabled",
+      },
+    };
+  }
+
   const sellWhere = sellWhereForCheckout({ clientSurface, source });
   const pricedEarly = await resolveLines(b.shopId, b.channel, b.lines, sellWhere);
   if (pricedEarly.error) return { error: pricedEarly.error };

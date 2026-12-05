@@ -99,6 +99,7 @@ export function toMallProduct(p) {
     canOrder:
       channels.canOrder &&
       !channels.portfolioOnly &&
+      p.sellOnMarketplace === true &&
       Math.max(0, Math.floor(Number(p.stock) || 0)) > 0,
     channels: {
       b2cEnabled: channels.b2cEnabled || showBoth,

@@ -29,6 +29,8 @@ const router = Router();
 const appShopGate = {
   status: "approved",
   listed: true,
+  /** Account Off → leave App catalog (same pyramid as Marketplace). */
+  websitePublished: true,
   OR: [
     { features: null },
     { features: { listingMode: { not: "portfolio" } } },

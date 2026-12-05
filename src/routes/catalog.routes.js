@@ -146,6 +146,8 @@ router.get("/", async (req, res) => {
           shop: {
             status: "approved",
             listed: true,
+            /** Account Off → leave Marketplace. */
+            websitePublished: true,
             /** Catalog only (portfolio) → Shop QR website only, not mall/app. */
             OR: [
               { features: null },
@@ -297,6 +299,7 @@ router.get("/:id", async (req, res) => {
         shop: {
           status: "approved",
           listed: true,
+          websitePublished: true,
           OR: [
             { features: null },
             { features: { listingMode: { not: "portfolio" } } },

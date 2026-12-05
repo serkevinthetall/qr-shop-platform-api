@@ -558,6 +558,18 @@ router.patch("/shop", async (req, res) => {
       data,
       include: { features: true },
     });
+
+    /**
+     * Account Off → leave Marketplace + App (pyramid).
+     * Shop website stays closed via websitePublished; clear mall/app flags.
+     */
+    if (data.websitePublished === false) {
+      await prisma.product.updateMany({
+        where: { shopId },
+        data: { sellOnMarketplace: false, sellOnApp: false },
+      });
+    }
+
     const ch = publicShopChannels(shop.features);
     return ok(res, {
       ...withNormalizedShopMedia(shop, req),
