@@ -130,6 +130,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
     categoryId: p.categoryId ?? "essentials",
     badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
     promotion,
+    templateId: p.templateId ? String(p.templateId) : undefined,
     imageUrl: p.imageUrl ?? "",
     stock,
     ...(() => {
