@@ -18,6 +18,10 @@ import { resolvePricingContext } from "../lib/pricing-context.js";
 import { resolveDeliveryOptions } from "../lib/delivery-fee.js";
 import { townshipLabel } from "../lib/township.js";
 import { resolveUnitPrice } from "../lib/mall-product.js";
+import {
+  payableQty,
+  readPromotionFromAttributes,
+} from "../lib/product-promotion.js";
 import { sellChannelWhere } from "../lib/merchant-product.js";
 import {
   ensureOrderMerchantLastReadColumn,
@@ -229,12 +233,23 @@ async function resolveLines(shopId, channel, rawLines, sellWhere = { active: tru
           },
         };
       }
+      let attrs = {};
+      if (typeof product.attributesJson === "string") {
+        try {
+          const o = JSON.parse(product.attributesJson || "{}");
+          attrs = o && typeof o === "object" && !Array.isArray(o) ? o : {};
+        } catch {
+          attrs = {};
+        }
+      }
+      const promo = readPromotionFromAttributes(attrs);
+      const payQty = payableQty(qty, promo, resolved.channel);
       priced.push({
         productId: product.id,
         productName: product.name,
         qty,
         unitKs: resolved.unitKs,
-        lineTotalKs: resolved.unitKs * qty,
+        lineTotalKs: resolved.unitKs * payQty,
         channel: resolved.channel,
         byQty: Boolean(resolved.byQty),
       });

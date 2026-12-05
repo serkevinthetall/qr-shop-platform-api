@@ -12,6 +12,10 @@ import {
 } from "../lib/pricing-context.js";
 import { sellChannelWhere } from "../lib/merchant-product.js";
 import { foodInfoForBuyer } from "../lib/food-info.js";
+import {
+  badgeFromPromotionAttributes,
+  publicPromotionPayload,
+} from "../lib/product-promotion.js";
 
 const router = Router();
 
@@ -524,6 +528,8 @@ router.get("/products", requireGuest, async (req, res) => {
               : null,
           compareAtB2bKs,
           imageUrl: p.imageUrl || null,
+          badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
+          promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
           templateId: p.templateId ? String(p.templateId) : undefined,
           attributes,

@@ -7,6 +7,10 @@
 import { mallPricesForProduct } from "./pricing-context.js";
 import { publicShopChannels } from "./shop-channels.js";
 import { foodInfoForBuyer } from "./food-info.js";
+import {
+  badgeFromPromotionAttributes,
+  publicPromotionPayload,
+} from "./product-promotion.js";
 
 function parseAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -97,6 +101,9 @@ export function toAppCatalogProduct(p, viewer = {}) {
       ? Math.floor(Number(p.wholesaleMinQty))
       : null;
 
+  const attributes = parseAttributes(p);
+  const promotion = publicPromotionPayload(attributes);
+
   return {
     id: `${p.shopId}__${p.id}`,
     productId: p.id,
@@ -121,7 +128,8 @@ export function toAppCatalogProduct(p, viewer = {}) {
         : undefined,
     brand: p.shop?.name ?? "",
     categoryId: p.categoryId ?? "essentials",
-    badge: p.badge ?? undefined,
+    badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
+    promotion,
     imageUrl: p.imageUrl ?? "",
     stock,
     ...(() => {

@@ -2,6 +2,10 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { foodInfoForBuyer } from "../lib/food-info.js";
+import {
+  badgeFromPromotionAttributes,
+  publicPromotionPayload,
+} from "../lib/product-promotion.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import {
   featuresPayloadForMode,
@@ -303,7 +307,8 @@ router.get("/:id/products", async (req, res) => {
           compareAtKs: p.compareAtKs ?? null,
           compareAtB2bKs,
           imageUrl: p.imageUrl || "",
-          badge: p.badge || null,
+          badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
+          promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
           categoryId: p.categoryId || "",
           templateId: p.templateId ? String(p.templateId) : undefined,
