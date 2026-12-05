@@ -105,9 +105,9 @@ export function badgeFromPromotionAttributes(attributes) {
 }
 
 /**
- * How many units the buyer pays for under Buy X Get Y.
- * Buy 2 Get 1: qty 3 → pay 2; qty 5 → pay 4.
- * BOGO is retail-only.
+ * How many units the buyer pays for under Buy X Get Y (retail only).
+ * Buy 2 Get 1 (get < buy): every 2 units, 1 is free → qty 2 pay 1; qty 4 pay 2.
+ * Buy 1 Get 1 (get >= buy): extra free units → qty 2 pay 1; qty 4 pay 2.
  */
 export function payableQty(qty, promo, channel = "b2c") {
   const n = Math.max(0, Math.floor(Number(qty) || 0));
@@ -116,6 +116,10 @@ export function payableQty(qty, promo, channel = "b2c") {
   if (channel === "b2b") return n;
   const buy = Math.max(1, p.buyQty ?? 1);
   const get = Math.max(1, p.getQty ?? 1);
+  if (get < buy) {
+    const free = Math.floor(n / buy) * get;
+    return Math.max(0, n - free);
+  }
   const cycle = buy + get;
   const fullCycles = Math.floor(n / cycle);
   const rem = n % cycle;
