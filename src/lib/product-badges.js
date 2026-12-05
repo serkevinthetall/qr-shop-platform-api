@@ -103,10 +103,25 @@ export async function listActiveProductBadges() {
   });
 }
 
-/** Resolve a free-text badge to a catalog name, or null if empty/invalid. */
+/** Deal auto-labels ("10% OFF") are not Admin ProductBadge rows. */
+export function isPromoGeneratedBadge(raw) {
+  const b = String(raw || "").trim();
+  if (!b) return false;
+  return (
+    /^\d+\s*%\s*(\/\s*\d+\s*%\s*)?OFF$/i.test(b) ||
+    /\d[\d,]*\s*(\/\s*\d[\d,]*)?\s*Ks\s*OFF$/i.test(b) ||
+    /^Buy\s+\d+\s+Get\s+\d+/i.test(b)
+  );
+}
+
+/**
+ * Resolve a free-text badge to a catalog name, or null if empty/invalid.
+ * Promo-generated labels → null (clear) so deal saves are not rejected.
+ */
 export async function resolveProductBadgeName(raw, { allowInactive = false } = {}) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return null;
+  if (isPromoGeneratedBadge(trimmed)) return null;
   await ensureProductBadgesSeeded();
   const rows = await prisma.productBadge.findMany({
     where: allowInactive ? undefined : { active: true },

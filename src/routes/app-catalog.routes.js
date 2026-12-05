@@ -151,7 +151,16 @@ router.get("/", async (req, res) => {
             },
         { shop: appShopGate },
         ...(shopId ? [{ shopId }] : []),
-        ...(deal ? [{ badge: { not: null } }] : []),
+        ...(deal
+          ? [
+              {
+                OR: [
+                  { badge: { not: null } },
+                  { compareAtKs: { gt: 0 } },
+                ],
+              },
+            ]
+          : []),
         ...(q
           ? [
               {

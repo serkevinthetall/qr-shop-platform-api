@@ -21,6 +21,39 @@ function parseProductAttributes(p) {
   return {};
 }
 
+/** Display ribbon from attributes.__promotion when Admin badge is empty. */
+function badgeFromPromotionAttributes(attributes) {
+  const raw = attributes?.__promotion;
+  if (!raw) return undefined;
+  try {
+    const promo = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!promo || typeof promo !== "object") return undefined;
+    if (promo.kind === "percent_off") {
+      const r = Math.floor(Number(promo.percentRetail ?? promo.percent) || 0);
+      const w = Math.floor(Number(promo.percentWholesale) || 0);
+      if (r >= 1 && w >= 1 && r !== w) return `${r}% / ${w}% OFF`;
+      if (r >= 1 || w >= 1) return `${r >= 1 ? r : w}% OFF`;
+    }
+    if (promo.kind === "amount_off") {
+      const r = Math.floor(Number(promo.amountRetailKs ?? promo.amountKs) || 0);
+      const w = Math.floor(Number(promo.amountWholesaleKs) || 0);
+      if (r >= 1 && w >= 1 && r !== w) {
+        return `${r.toLocaleString()} / ${w.toLocaleString()} Ks OFF`;
+      }
+      const one = r >= 1 ? r : w;
+      if (one >= 1) return `${one.toLocaleString()} Ks OFF`;
+    }
+    if (promo.kind === "bogo") {
+      const buy = Math.max(1, Math.floor(Number(promo.buyQty) || 1));
+      const get = Math.max(1, Math.floor(Number(promo.getQty) || 1));
+      return `Buy ${buy} Get ${get}`;
+    }
+  } catch {
+    /* ignore */
+  }
+  return undefined;
+}
+
 export function toMallProduct(p) {
   const priced = mallPricesForProduct(p, p.shop?.features);
   const channels = publicShopChannels(p.shop?.features);
@@ -79,7 +112,7 @@ export function toMallProduct(p) {
         : undefined,
     brand: p.shop?.name ?? "",
     categoryId: p.categoryId ?? "essentials",
-    badge: p.badge ?? undefined,
+    badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
     imageUrl: p.imageUrl ?? "",
     stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
     templateId: p.templateId ? String(p.templateId) : undefined,
@@ -90,16 +123,16 @@ export function toMallProduct(p) {
     })(),
     active: p.active,
     /** Buyer surfaces re-check these; list routes already filter by channel. */
-    sellOnMarketplace: p.sellOnMarketplace === true,
-    sellOnApp: p.sellOnApp === true,
-    sellOnOwnPage: p.sellOnOwnPage !== false,
+    sellOnMarketplace: p.sellOnMarketplace === true || p.sellOnMarketplace === 1,
+    sellOnApp: p.sellOnApp === true || p.sellOnApp === 1,
+    sellOnOwnPage: p.sellOnOwnPage !== false && p.sellOnOwnPage !== 0 && p.sellOnOwnPage !== "0",
     source: "mall",
     listingMode,
     portfolioOnly: channels.portfolioOnly,
     canOrder:
       channels.canOrder &&
       !channels.portfolioOnly &&
-      p.sellOnMarketplace === true &&
+      (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
       Math.max(0, Math.floor(Number(p.stock) || 0)) > 0,
     channels: {
       b2cEnabled: channels.b2cEnabled || showBoth,

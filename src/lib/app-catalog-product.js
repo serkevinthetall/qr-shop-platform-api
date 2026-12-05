@@ -95,7 +95,9 @@ export function toAppCatalogProduct(p, viewer = {}) {
     listingMode: allowWs ? "b2b" : "b2c",
     portfolioOnly: false,
     canOrder:
-      channels.canOrder && p.sellOnApp === true && stock > 0,
+      channels.canOrder &&
+      (p.sellOnApp === true || p.sellOnApp === 1) &&
+      stock > 0,
     channels: {
       b2cEnabled: retail != null,
       b2bEnabled: allowWs,

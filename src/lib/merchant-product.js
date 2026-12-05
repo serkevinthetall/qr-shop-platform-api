@@ -330,6 +330,11 @@ export function parseAttributes(raw) {
   return {};
 }
 
+/** Coerce Prisma bool / MySQL tinyint 0|1 / "0"|"1" from raw SQL fallbacks. */
+function channelFlagOn(v) {
+  return v === true || v === 1 || v === "1";
+}
+
 /** Resolve sell-channel flags (legacy showOnWebsite → all three). */
 export function sellChannelsOf(p) {
   const hasExplicit =
@@ -337,7 +342,7 @@ export function sellChannelsOf(p) {
     p.sellOnApp != null ||
     p.sellOnOwnPage != null;
   if (!hasExplicit) {
-    const on = p.showOnWebsite !== false;
+    const on = p.showOnWebsite !== false && p.showOnWebsite !== 0 && p.showOnWebsite !== "0";
     return {
       sellOnMarketplace: on,
       sellOnApp: on,
@@ -345,13 +350,14 @@ export function sellChannelsOf(p) {
     };
   }
   /**
-   * Mall/App: null must stay off (`!== false` treated null as ON).
+   * Mall/App: null/0 must stay off (`!== false` treated null as ON).
    * Own page: still default on when only mall was explicitly cleared.
+   * Raw SQL fallbacks return tinyint 1 — treat as on (=== true would wipe mall).
    */
   return {
-    sellOnMarketplace: p.sellOnMarketplace === true,
-    sellOnApp: p.sellOnApp === true,
-    sellOnOwnPage: p.sellOnOwnPage !== false,
+    sellOnMarketplace: channelFlagOn(p.sellOnMarketplace),
+    sellOnApp: channelFlagOn(p.sellOnApp),
+    sellOnOwnPage: p.sellOnOwnPage !== false && p.sellOnOwnPage !== 0 && p.sellOnOwnPage !== "0",
   };
 }
 

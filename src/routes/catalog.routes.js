@@ -156,7 +156,16 @@ router.get("/", async (req, res) => {
           },
         },
         ...(shopId ? [{ shopId }] : []),
-        ...(deal ? [{ badge: { not: null } }] : []),
+        ...(deal
+          ? [
+              {
+                OR: [
+                  { badge: { not: null } },
+                  { compareAtKs: { gt: 0 } },
+                ],
+              },
+            ]
+          : []),
         ...(q
           ? [
               {
