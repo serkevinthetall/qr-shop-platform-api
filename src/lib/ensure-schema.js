@@ -15,6 +15,8 @@ let buyerNotifyTablesReady = false;
 let productFoodInfoReady = false;
 let shopSubscriptionReady = false;
 let platformSettingsMerchantMaintReady = false;
+let compareAtB2bReady = false;
+let attributesJsonLongTextReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -462,10 +464,57 @@ export async function ensurePlatformSettingsMerchantMaintenance() {
   platformSettingsMerchantMaintReady = true;
 }
 
+/** Wholesale compare-at (strikethrough) — mirrors compareAtKs for retail. */
+export async function ensureCompareAtB2bKsColumn() {
+  if (compareAtB2bReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Product\`
+      ADD COLUMN \`compareAtB2bKs\` INT NULL
+    `);
+    console.log("ensure-schema: added Product.compareAtB2bKs");
+  } catch (err) {
+    if (isDupColumn(err)) {
+      /* already migrated */
+    } else {
+      console.warn(
+        "ensure-schema: compareAtB2bKs",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  compareAtB2bReady = true;
+}
+
+/**
+ * Promo JSON in attributes was truncated on VARCHAR(191).
+ * Widen so __promotion / __compareAtB2bKs survive product saves.
+ */
+export async function ensureAttributesJsonLongText() {
+  if (attributesJsonLongTextReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Product\`
+      MODIFY COLUMN \`attributesJson\` LONGTEXT NOT NULL
+    `);
+    console.log("ensure-schema: Product.attributesJson → LONGTEXT");
+  } catch (err) {
+    console.warn(
+      "ensure-schema: attributesJson LONGTEXT",
+      String(err?.message || err).slice(0, 240),
+    );
+    /** Still mark ready — repeated ALTER on already-LONGTEXT is noisy. */
+  }
+  attributesJsonLongTextReady = true;
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
     ensureWholesaleMinQtyColumn().catch(() => {}),
+    ensureCompareAtB2bKsColumn().catch(() => {}),
+    ensureAttributesJsonLongText().catch(() => {}),
     ensureProductBadgeTable().catch(() => {}),
     ensureAdminViewOtpTable().catch(() => {}),
     ensurePasswordLoginEnabledColumn().catch(() => {}),

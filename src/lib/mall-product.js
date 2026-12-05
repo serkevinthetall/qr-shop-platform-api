@@ -70,6 +70,7 @@ export function toMallProduct(p) {
       ? Math.floor(Number(priced.priceB2bKs))
       : null;
   const compareCandidates = [
+    Number(p.compareAtB2bKs),
     Number(attributes.__compareAtB2bKs),
     Number(attributes.__listWholesaleKs),
   ].filter(

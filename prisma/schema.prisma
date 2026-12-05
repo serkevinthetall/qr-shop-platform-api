@@ -299,6 +299,8 @@ model Product {
    */
   wholesaleMinQty Int?
   compareAtKs  Int?
+  /** Wholesale list price for strikethrough when on deal */
+  compareAtB2bKs Int?
   /** Last landed / cost (optional) */
   costKs       Int?
   stock        Int      @default(0)
@@ -315,8 +317,8 @@ model Product {
   purchaseUom  String   @default("piece")
   uomFactor    Int      @default(1)
   templateId   String?
-  /** JSON object e.g. {"color":"White","size":"M"} */
-  attributesJson String @default("{}")
+  /** JSON object e.g. {"color":"White","size":"M"} — LONGTEXT so promo JSON fits */
+  attributesJson String @default("{}") @db.LongText
   /**
    * Optional food info sheet JSON:
    * { enabled, ingredientsEn, ingredientsMy, allergen,

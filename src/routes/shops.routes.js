@@ -276,6 +276,7 @@ router.get("/:id/products", async (req, res) => {
             ? Math.floor(Number(p.priceB2bKs))
             : null;
         const compareCandidates = [
+          Number(p.compareAtB2bKs),
           Number(attributes.__compareAtB2bKs),
           Number(attributes.__listWholesaleKs),
         ].filter(

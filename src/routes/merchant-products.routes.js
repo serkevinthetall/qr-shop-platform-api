@@ -14,6 +14,8 @@ import {
 import { resolveListingMode } from "../lib/shop-channels.js";
 import { recordStockAdjustMove } from "../lib/stock-moves.js";
 import {
+  ensureAttributesJsonLongText,
+  ensureCompareAtB2bKsColumn,
   ensureProductFoodInfoColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
@@ -26,6 +28,16 @@ router.use(requireAuth, requireRole("merchant", "staff"));
 router.use(async (_req, _res, next) => {
   try {
     await ensureWholesaleMinQtyColumn();
+  } catch {
+    /* logged in ensure-schema */
+  }
+  try {
+    await ensureCompareAtB2bKsColumn();
+  } catch {
+    /* logged in ensure-schema */
+  }
+  try {
+    await ensureAttributesJsonLongText();
   } catch {
     /* logged in ensure-schema */
   }
@@ -128,6 +140,7 @@ const createSchema = z.object({
   priceB2bKs: z.number().int().nonnegative().nullable().optional(),
   wholesaleMinQty: z.number().int().positive().nullable().optional(),
   compareAtKs: z.number().int().nonnegative().nullable().optional(),
+  compareAtB2bKs: z.number().int().nonnegative().nullable().optional(),
   costKs: z.number().int().nonnegative().nullable().optional(),
   stock: z.number().int().nonnegative().optional(),
   lowStockAlertEnabled: z.boolean().optional(),
@@ -307,6 +320,7 @@ router.post("/products", async (req, res) => {
       priceB2bKs: data.priceB2bKs ?? null,
       wholesaleMinQty: data.wholesaleMinQty ?? null,
       compareAtKs: data.compareAtKs ?? null,
+      compareAtB2bKs: data.compareAtB2bKs ?? null,
       costKs: data.costKs ?? null,
       stock: data.stock ?? 0,
       categoryId,

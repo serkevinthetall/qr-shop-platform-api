@@ -22,6 +22,7 @@ const buyerProductScalars = {
   priceB2bKs: true,
   wholesaleMinQty: true,
   compareAtKs: true,
+  compareAtB2bKs: true,
   stock: true,
   categoryId: true,
   badge: true,
@@ -309,10 +310,19 @@ export async function updateShopProduct(productId, data) {
     if (!isUnknownColumnError(err)) throw err;
   }
 
-  /** Column still missing — drop foodInfoJson so channel / price patches succeed. */
-  if (data && typeof data === "object" && "foodInfoJson" in data) {
-    const { foodInfoJson: _drop, ...rest } = data;
-    return run(rest);
+  /** Column still missing — drop optional JSON / new cols so price patches succeed. */
+  if (data && typeof data === "object") {
+    const dropKeys = ["foodInfoJson", "compareAtB2bKs"];
+    let rest = data;
+    let dropped = false;
+    for (const key of dropKeys) {
+      if (key in rest) {
+        const { [key]: _drop, ...next } = rest;
+        rest = next;
+        dropped = true;
+      }
+    }
+    if (dropped) return run(rest);
   }
   throw new Error("Product update failed (unknown column)");
 }
@@ -395,6 +405,10 @@ export function publicMerchantProduct(p) {
         ? Math.floor(Number(p.wholesaleMinQty))
         : null,
     compareAtKs: p.compareAtKs ?? null,
+    compareAtB2bKs:
+      p.compareAtB2bKs != null && Number(p.compareAtB2bKs) > 0
+        ? Math.floor(Number(p.compareAtB2bKs))
+        : null,
     costKs: p.costKs ?? null,
     stock: p.stock,
     lowStockAlertEnabled: p.lowStockAlertEnabled === true,
@@ -462,6 +476,14 @@ export function productWriteData(body, { partial = false } = {}) {
       body.compareAtKs == null || body.compareAtKs === ""
         ? null
         : Math.max(0, Math.floor(Number(body.compareAtKs))),
+    );
+  }
+  if (body.compareAtB2bKs !== undefined) {
+    set(
+      "compareAtB2bKs",
+      body.compareAtB2bKs == null || body.compareAtB2bKs === ""
+        ? null
+        : Math.max(0, Math.floor(Number(body.compareAtB2bKs))),
     );
   }
   if (body.costKs !== undefined) {
