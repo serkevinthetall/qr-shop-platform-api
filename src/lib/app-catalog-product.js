@@ -2,10 +2,39 @@
  * QR App catalog row.
  * Default: retail only.
  * When viewer has shop wholesale access: list_price uses B2B when set.
+ * Qty-gated wholesale still returns retail + WS so the app can switch unit price.
  */
 import { mallPricesForProduct } from "./pricing-context.js";
 import { publicShopChannels } from "./shop-channels.js";
 import { foodInfoForBuyer } from "./food-info.js";
+
+function parseAttributes(p) {
+  if (typeof p.attributesJson === "string") {
+    try {
+      const o = JSON.parse(p.attributesJson || "{}");
+      return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+    } catch {
+      return {};
+    }
+  }
+  if (p.attributes && typeof p.attributes === "object" && !Array.isArray(p.attributes)) {
+    return p.attributes;
+  }
+  return {};
+}
+
+/** Wholesale list for strikethrough (column or promo attributes). */
+function resolveCompareAtB2bKs(p, wholesaleSale) {
+  if (wholesaleSale == null || wholesaleSale <= 0) return undefined;
+  const attrs = parseAttributes(p);
+  const candidates = [
+    Number(p.compareAtB2bKs),
+    Number(attrs.__compareAtB2bKs),
+    Number(attrs.__listWholesaleKs),
+  ].filter((n) => Number.isFinite(n) && n > wholesaleSale);
+  if (!candidates.length) return undefined;
+  return Math.floor(Math.max(...candidates));
+}
 
 /** Retail unit in kyats, or null when SKU has no B2C price. */
 export function appRetailKs(p, features) {
@@ -54,11 +83,14 @@ export function toAppCatalogProduct(p, viewer = {}) {
   const activeKs = allowWs ? wholesale : retail;
   const stock = Math.max(0, Math.floor(Number(p.stock) || 0));
   const compareAtKs =
-    !allowWs &&
+    retail != null &&
     p.compareAtKs != null &&
-    Number(p.compareAtKs) > activeKs
+    Number(p.compareAtKs) > retail
       ? Math.floor(Number(p.compareAtKs))
       : undefined;
+  const compareAtB2bKs = allowWs
+    ? resolveCompareAtB2bKs(p, wholesale)
+    : undefined;
 
   const minQty =
     allowWs && p.wholesaleMinQty != null && Number(p.wholesaleMinQty) > 1
@@ -82,6 +114,11 @@ export function toAppCatalogProduct(p, viewer = {}) {
     compareAtKs,
     compareAt:
       compareAtKs != null ? `${compareAtKs.toLocaleString()} Ks` : undefined,
+    compareAtB2bKs,
+    compareAtB2b:
+      compareAtB2bKs != null
+        ? `${compareAtB2bKs.toLocaleString()} Ks`
+        : undefined,
     brand: p.shop?.name ?? "",
     categoryId: p.categoryId ?? "essentials",
     badge: p.badge ?? undefined,
