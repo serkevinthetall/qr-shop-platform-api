@@ -17,6 +17,7 @@ import {
   ensureAttributesJsonLongText,
   ensureCompareAtB2bKsColumn,
   ensureProductFoodInfoColumn,
+  ensureSellWhenOutOfStockColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
 import { resolveProductBadgeName } from "../lib/product-badges.js";
@@ -45,6 +46,11 @@ router.use(async (_req, _res, next) => {
     await ensureProductFoodInfoColumn();
   } catch {
     /* list/get use raw SQL fallback if column still missing */
+  }
+  try {
+    await ensureSellWhenOutOfStockColumn();
+  } catch {
+    /* create/update drop the field if column still missing */
   }
   next();
 });
@@ -143,6 +149,7 @@ const createSchema = z.object({
   compareAtB2bKs: z.number().int().nonnegative().nullable().optional(),
   costKs: z.number().int().nonnegative().nullable().optional(),
   stock: z.number().int().nonnegative().optional(),
+  sellWhenOutOfStock: z.boolean().optional(),
   lowStockAlertEnabled: z.boolean().optional(),
   lowStockThreshold: z.number().int().nonnegative().optional(),
   categoryId: z.string().min(1, "Category required"),
@@ -323,6 +330,7 @@ router.post("/products", async (req, res) => {
       compareAtB2bKs: data.compareAtB2bKs ?? null,
       costKs: data.costKs ?? null,
       stock: data.stock ?? 0,
+      sellWhenOutOfStock: data.sellWhenOutOfStock === true,
       categoryId,
       badge,
       imageUrl: data.imageUrl ?? null,
@@ -348,16 +356,21 @@ router.post("/products", async (req, res) => {
     let row;
     try {
       await ensureProductFoodInfoColumn().catch(() => {});
+      await ensureSellWhenOutOfStockColumn().catch(() => {});
       row = await prisma.product.create({ data: createPayload });
     } catch (createErr) {
       const msg = String(createErr?.message || createErr || "");
       const unknownCol =
         createErr?.code === "P2022" ||
         /unknown column/i.test(msg) ||
-        /foodInfoJson/i.test(msg);
+        /foodInfoJson|sellWhenOutOfStock/i.test(msg);
       if (!unknownCol) throw createErr;
-      const { foodInfoJson: _drop, ...withoutFood } = createPayload;
-      row = await prisma.product.create({ data: withoutFood });
+      const {
+        foodInfoJson: _dropFood,
+        sellWhenOutOfStock: _dropOos,
+        ...withoutOptional
+      } = createPayload;
+      row = await prisma.product.create({ data: withoutOptional });
     }
     notifyBuyersProductBadge(row, {
       previousBadge: null,

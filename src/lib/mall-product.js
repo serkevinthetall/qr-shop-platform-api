@@ -11,6 +11,10 @@ import {
   readPromotionFromAttributes,
   payableQty,
 } from "./product-promotion.js";
+import {
+  sellWhenOutOfStockOf,
+  stockAllowsOrder,
+} from "./merchant-product.js";
 
 function parseProductAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -92,6 +96,7 @@ export function toMallProduct(p) {
     promotion: publicPromotionPayload(attributes),
     imageUrl: p.imageUrl ?? "",
     stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
+    sellWhenOutOfStock: sellWhenOutOfStockOf(p),
     templateId: p.templateId ? String(p.templateId) : undefined,
     attributes,
     ...(() => {
@@ -110,7 +115,7 @@ export function toMallProduct(p) {
       channels.canOrder &&
       !channels.portfolioOnly &&
       (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
-      Math.max(0, Math.floor(Number(p.stock) || 0)) > 0,
+      stockAllowsOrder(p),
     channels: {
       b2cEnabled: channels.b2cEnabled || showBoth,
       b2bEnabled: channels.b2bEnabled || showBoth,

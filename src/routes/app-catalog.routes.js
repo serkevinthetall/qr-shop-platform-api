@@ -19,7 +19,9 @@ import {
   findBuyerProduct,
   findBuyerProducts,
   sellChannelWhere,
+  buyerStockWhere,
 } from "../lib/merchant-product.js";
+import { ensureSellWhenOutOfStockColumn } from "../lib/ensure-schema.js";
 import { optionalAuth } from "../middlewares/auth.middleware.js";
 import { normalizePhone } from "../lib/phone.js";
 import { isRegisteredBuyer } from "../lib/shop-customers.js";
@@ -72,11 +74,13 @@ router.get("/categories", async (_req, res) => {
   try {
     await ensureCategoriesSeeded();
 
+    await ensureSellWhenOutOfStockColumn().catch(() => {});
     const used = await prisma.product.groupBy({
       by: ["categoryId"],
       where: {
         AND: [
           { ...sellChannelWhere("app") },
+          buyerStockWhere(),
           { categoryId: { not: null } },
           { categoryId: { not: "" } },
           { shop: appShopGate },
@@ -138,9 +142,11 @@ router.get("/", async (req, res) => {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 48));
     const skip = (page - 1) * limit;
 
+    await ensureSellWhenOutOfStockColumn().catch(() => {});
     const where = {
       AND: [
         { ...sellChannelWhere("app") },
+        buyerStockWhere(),
         categoryId
           ? { categoryId }
           : {
@@ -219,11 +225,13 @@ router.get("/:id", async (req, res) => {
     const { productId } = parseMallProductId(req.params.id);
     if (!productId) return fail(res, 400, "product id required");
 
+    await ensureSellWhenOutOfStockColumn().catch(() => {});
     const product = await findBuyerProduct({
       where: {
         id: productId,
         ...sellChannelWhere("app"),
         AND: [
+          buyerStockWhere(),
           { categoryId: { not: null } },
           { categoryId: { not: "" } },
         ],

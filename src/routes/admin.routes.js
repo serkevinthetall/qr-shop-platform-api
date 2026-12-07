@@ -1002,6 +1002,10 @@ router.get("/products", async (req, res) => {
         imageUrl: p.imageUrl || null,
         priceKs: p.priceKs,
         stock: p.stock,
+        sellWhenOutOfStock:
+          p.sellWhenOutOfStock === true ||
+          p.sellWhenOutOfStock === 1 ||
+          p.sellWhenOutOfStock === "1",
         active: p.active,
         barcode: p.barcode || null,
         shopId: p.shopId,

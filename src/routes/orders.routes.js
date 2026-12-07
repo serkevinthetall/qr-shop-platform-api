@@ -22,7 +22,10 @@ import {
   payableQty,
   readPromotionFromAttributes,
 } from "../lib/product-promotion.js";
-import { sellChannelWhere } from "../lib/merchant-product.js";
+import {
+  sellChannelWhere,
+  sellWhenOutOfStockOf,
+} from "../lib/merchant-product.js";
 import {
   ensureOrderMerchantLastReadColumn,
   ensureWholesaleMinQtyColumn,
@@ -213,7 +216,7 @@ async function resolveLines(shopId, channel, rawLines, sellWhere = { active: tru
           },
         };
       }
-      if (product.stock < qty) {
+      if (!sellWhenOutOfStockOf(product) && product.stock < qty) {
         const available = Math.max(0, Math.floor(Number(product.stock) || 0));
         return {
           error: {
@@ -512,15 +515,23 @@ async function createOrderPayload(
   const order = await prisma.$transaction(async (tx) => {
     for (const line of priced.lines) {
       if (!line.productId) continue;
+      const row = await tx.product.findUnique({
+        where: { id: line.productId },
+        select: { name: true, stock: true, sellWhenOutOfStock: true },
+      });
+      const allowOos = sellWhenOutOfStockOf(row);
+      if (allowOos) {
+        await tx.product.update({
+          where: { id: line.productId },
+          data: { stock: { decrement: line.qty } },
+        });
+        continue;
+      }
       const updated = await tx.product.updateMany({
         where: { id: line.productId, stock: { gte: line.qty } },
         data: { stock: { decrement: line.qty } },
       });
       if (updated.count !== 1) {
-        const row = await tx.product.findUnique({
-          where: { id: line.productId },
-          select: { name: true, stock: true },
-        });
         const name = row?.name || line.productName;
         const available = Math.max(0, Math.floor(Number(row?.stock) || 0));
         throw new Error(`STOCK:${name}|${available}`);

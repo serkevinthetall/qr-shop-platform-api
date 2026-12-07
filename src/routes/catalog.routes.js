@@ -130,9 +130,15 @@ router.get("/", async (req, res) => {
 
     const clientChannel = catalogClientChannel(req);
     const channelFilter = sellChannelWhere(clientChannel);
+    const { buyerStockWhere } = await import("../lib/merchant-product.js");
+    const { ensureSellWhenOutOfStockColumn } = await import(
+      "../lib/ensure-schema.js"
+    );
+    await ensureSellWhenOutOfStockColumn().catch(() => {});
     const where = {
       AND: [
         { ...channelFilter },
+        buyerStockWhere(),
         /** No category → hidden from mall (merchant must assign one). */
         categoryId
           ? { categoryId }
@@ -296,12 +302,18 @@ router.get("/:id", async (req, res) => {
     const clientChannel = catalogClientChannel(req);
     const channelKey =
       clientChannel === "app" ? "sellOnApp" : "sellOnMarketplace";
+    const { buyerStockWhere } = await import("../lib/merchant-product.js");
+    const { ensureSellWhenOutOfStockColumn } = await import(
+      "../lib/ensure-schema.js"
+    );
+    await ensureSellWhenOutOfStockColumn().catch(() => {});
     const product = await findBuyerProduct({
       where: {
         id: productId,
         active: true,
         [channelKey]: true,
         AND: [
+          buyerStockWhere(),
           { categoryId: { not: null } },
           { categoryId: { not: "" } },
         ],

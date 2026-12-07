@@ -491,6 +491,31 @@ export async function ensureCompareAtB2bKsColumn() {
  * Promo JSON in attributes was truncated on VARCHAR(191).
  * Widen so __promotion / __compareAtB2bKs survive product saves.
  */
+let sellWhenOutOfStockReady = false;
+
+/** Odoo-style continue-selling when stock is 0. */
+export async function ensureSellWhenOutOfStockColumn() {
+  if (sellWhenOutOfStockReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Product\`
+      ADD COLUMN \`sellWhenOutOfStock\` BOOLEAN NOT NULL DEFAULT false
+    `);
+    console.log("ensure-schema: added Product.sellWhenOutOfStock");
+  } catch (err) {
+    if (isDupColumn(err)) {
+      /* already migrated */
+    } else {
+      console.warn(
+        "ensure-schema: sellWhenOutOfStock",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  sellWhenOutOfStockReady = true;
+}
+
 export async function ensureAttributesJsonLongText() {
   if (attributesJsonLongTextReady) return;
   try {
@@ -526,6 +551,7 @@ export async function ensureSchemaPatches() {
     ensureMerchantNotifyTables().catch(() => {}),
     ensureBuyerNotifyTables().catch(() => {}),
     ensureProductFoodInfoColumn().catch(() => {}),
+    ensureSellWhenOutOfStockColumn().catch(() => {}),
     ensureShopSubscriptionColumns().catch(() => {}),
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),
   ]);

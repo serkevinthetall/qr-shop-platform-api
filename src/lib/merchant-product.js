@@ -312,7 +312,7 @@ export async function updateShopProduct(productId, data) {
 
   /** Column still missing — drop optional JSON / new cols so price patches succeed. */
   if (data && typeof data === "object") {
-    const dropKeys = ["foodInfoJson", "compareAtB2bKs"];
+    const dropKeys = ["foodInfoJson", "compareAtB2bKs", "sellWhenOutOfStock"];
     let rest = data;
     let dropped = false;
     for (const key of dropKeys) {
@@ -376,6 +376,32 @@ export function isPubliclySold(p) {
   return c.sellOnMarketplace || c.sellOnApp || c.sellOnOwnPage;
 }
 
+/** Odoo-style: continue selling / listing when stock is 0. */
+export function sellWhenOutOfStockOf(p) {
+  return (
+    p?.sellWhenOutOfStock === true ||
+    p?.sellWhenOutOfStock === 1 ||
+    p?.sellWhenOutOfStock === "1"
+  );
+}
+
+/** True when buyers may order this SKU (in stock, or sell-when-OOS). */
+export function stockAllowsOrder(p) {
+  const stock = Math.floor(Number(p?.stock) || 0);
+  if (stock > 0) return true;
+  return sellWhenOutOfStockOf(p);
+}
+
+/**
+ * Prisma where: hide stock ≤ 0 unless sellWhenOutOfStock.
+ * Safe to AND into buyer catalog filters.
+ */
+export function buyerStockWhere() {
+  return {
+    OR: [{ stock: { gt: 0 } }, { sellWhenOutOfStock: true }],
+  };
+}
+
 /**
  * Prisma where fragment for a buyer surface.
  * - own (shop website / Shop QR): published inventory only (`active`)
@@ -411,6 +437,7 @@ export function publicMerchantProduct(p) {
         : null,
     costKs: p.costKs ?? null,
     stock: p.stock,
+    sellWhenOutOfStock: sellWhenOutOfStockOf(p),
     lowStockAlertEnabled: p.lowStockAlertEnabled === true,
     lowStockThreshold: Math.max(0, Math.floor(Number(p.lowStockThreshold) || 5)),
     categoryId: p.categoryId ?? "",
@@ -496,6 +523,9 @@ export function productWriteData(body, { partial = false } = {}) {
   }
   if (!partial || body.stock != null) {
     set("stock", Math.max(0, Math.floor(Number(body.stock) || 0)));
+  }
+  if (typeof body.sellWhenOutOfStock === "boolean") {
+    set("sellWhenOutOfStock", body.sellWhenOutOfStock);
   }
   if (typeof body.lowStockAlertEnabled === "boolean") {
     set("lowStockAlertEnabled", body.lowStockAlertEnabled);

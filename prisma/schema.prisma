@@ -304,6 +304,11 @@ model Product {
   /** Last landed / cost (optional) */
   costKs       Int?
   stock        Int      @default(0)
+  /**
+   * When true, buyers can still see/order this SKU at stock 0 (Odoo-style
+   * “Sell out of stock”). When false, stock ≤ 0 hides from mall + QR App.
+   */
+  sellWhenOutOfStock Boolean @default(false)
   /** When true, Overview / Inventory “Low” uses lowStockThreshold. */
   lowStockAlertEnabled Boolean @default(false)
   /** Alert when stock ≤ this (only if lowStockAlertEnabled). */

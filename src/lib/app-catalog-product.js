@@ -11,6 +11,10 @@ import {
   badgeFromPromotionAttributes,
   publicPromotionPayload,
 } from "./product-promotion.js";
+import {
+  sellWhenOutOfStockOf,
+  stockAllowsOrder,
+} from "./merchant-product.js";
 
 function parseAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -133,6 +137,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
     templateId: p.templateId ? String(p.templateId) : undefined,
     imageUrl: p.imageUrl ?? "",
     stock,
+    sellWhenOutOfStock: sellWhenOutOfStockOf(p),
     ...(() => {
       const foodInfo = foodInfoForBuyer(p);
       return foodInfo ? { foodInfo } : {};
@@ -143,7 +148,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
     canOrder:
       channels.canOrder &&
       (p.sellOnApp === true || p.sellOnApp === 1) &&
-      stock > 0,
+      stockAllowsOrder(p),
     channels: {
       b2cEnabled: retail != null,
       b2bEnabled: allowWs,

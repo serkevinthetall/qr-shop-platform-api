@@ -231,9 +231,15 @@ router.get("/:id/products", async (req, res) => {
       activeOnly: true,
       take: 200,
     });
-    const products = (allRows || []).filter((p) =>
-      String(p.categoryId || "").trim(),
-    );
+    const products = (allRows || []).filter((p) => {
+      if (!String(p.categoryId || "").trim()) return false;
+      const stock = Math.floor(Number(p.stock) || 0);
+      const sellOos =
+        p.sellWhenOutOfStock === true ||
+        p.sellWhenOutOfStock === 1 ||
+        p.sellWhenOutOfStock === "1";
+      return stock > 0 || sellOos;
+    });
     const ch = publicShopChannels(shop.features);
     const storeStyle = parseStoreStyle(shop.storeStyleJson);
     const openingHours = parseOpeningHours(shop.openingHoursJson);
@@ -310,6 +316,10 @@ router.get("/:id/products", async (req, res) => {
           badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
           promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
+          sellWhenOutOfStock:
+            p.sellWhenOutOfStock === true ||
+            p.sellWhenOutOfStock === 1 ||
+            p.sellWhenOutOfStock === "1",
           categoryId: p.categoryId || "",
           templateId: p.templateId ? String(p.templateId) : undefined,
           attributes,
@@ -320,7 +330,10 @@ router.get("/:id/products", async (req, res) => {
           canOrder:
             ch.canOrder &&
             !ch.portfolioOnly &&
-            Math.max(0, Math.floor(Number(p.stock) || 0)) > 0,
+            (Math.max(0, Math.floor(Number(p.stock) || 0)) > 0 ||
+              p.sellWhenOutOfStock === true ||
+              p.sellWhenOutOfStock === 1 ||
+              p.sellWhenOutOfStock === "1"),
         };
       }),
     });
