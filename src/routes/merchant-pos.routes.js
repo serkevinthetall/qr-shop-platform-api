@@ -73,6 +73,7 @@ router.post("/pos/charge", async (req, res) => {
           res,
           product.name,
           Math.max(0, Math.floor(Number(product.stock) || 0)),
+          product.id,
         );
       }
       const unitKs =

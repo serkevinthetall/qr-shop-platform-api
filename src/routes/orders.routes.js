@@ -43,9 +43,19 @@ import {
   withNormalizedStage,
 } from "../lib/order-stage.js";
 
-/** Parse `STOCK:name|available` from transaction races. */
+/** Parse `STOCK:productId|name|available` (or legacy `STOCK:name|available`). */
 function respondStockError(res, errMessage) {
   const payload = String(errMessage || "").slice(6);
+  const parts = payload.split("|");
+  if (parts.length >= 3) {
+    const productId = parts[0].trim();
+    const available = Math.max(
+      0,
+      Math.floor(Number(parts[parts.length - 1]) || 0),
+    );
+    const name = parts.slice(1, -1).join("|").trim() || "item";
+    return failInsufficientStock(res, name, available, productId);
+  }
   const pipe = payload.lastIndexOf("|");
   const name = (pipe >= 0 ? payload.slice(0, pipe) : payload).trim() || "item";
   const available =
@@ -57,8 +67,9 @@ function respondOrderError(res, error) {
   if (error?.code === "insufficient_stock") {
     const available = error.details?.available;
     const name = error.details?.productName || error.message;
+    const productId = error.details?.productId;
     if (available != null || error.details?.productName) {
-      return failInsufficientStock(res, name, available ?? 0);
+      return failInsufficientStock(res, name, available ?? 0, productId);
     }
   }
   return fail(res, error.status || 400, error.message, error.code, error.details);
@@ -223,7 +234,11 @@ async function resolveLines(shopId, channel, rawLines, sellWhere = { active: tru
             status: 400,
             message: insufficientStockMessage(product.name, available),
             code: "insufficient_stock",
-            details: { productName: product.name, available },
+            details: {
+              productId: product.id,
+              productName: product.name,
+              available,
+            },
           },
         };
       }
@@ -543,7 +558,7 @@ async function createOrderPayload(
       if (updated.count !== 1) {
         const name = row?.name || line.productName;
         const available = Math.max(0, Math.floor(Number(row?.stock) || 0));
-        throw new Error(`STOCK:${name}|${available}`);
+        throw new Error(`STOCK:${line.productId}|${name}|${available}`);
       }
     }
     const code = await allocateOrderCode(tx, b.fulfillment);

@@ -20,11 +20,13 @@ export function insufficientStockMessage(productName, available) {
   return `Not enough stock for ${name}. You can order up to ${n}.`;
 }
 
-export function failInsufficientStock(res, productName, available) {
+export function failInsufficientStock(res, productName, available, productId) {
   const name = String(productName || "item").trim() || "item";
   const n = Math.max(0, Math.floor(Number(available) || 0));
+  const id = productId != null ? String(productId).trim() : "";
   return fail(res, 400, insufficientStockMessage(name, n), "insufficient_stock", {
     productName: name,
     available: n,
+    ...(id ? { productId: id } : {}),
   });
 }
