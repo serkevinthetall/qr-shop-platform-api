@@ -515,10 +515,19 @@ async function createOrderPayload(
   const order = await prisma.$transaction(async (tx) => {
     for (const line of priced.lines) {
       if (!line.productId) continue;
-      const row = await tx.product.findUnique({
-        where: { id: line.productId },
-        select: { name: true, stock: true, sellWhenOutOfStock: true },
-      });
+      let row;
+      try {
+        row = await tx.product.findUnique({
+          where: { id: line.productId },
+          select: { name: true, stock: true, sellWhenOutOfStock: true },
+        });
+      } catch {
+        /** Column missing before ensure-schema — treat as no sell-OOS. */
+        row = await tx.product.findUnique({
+          where: { id: line.productId },
+          select: { name: true, stock: true },
+        });
+      }
       const allowOos = sellWhenOutOfStockOf(row);
       if (allowOos) {
         await tx.product.update({

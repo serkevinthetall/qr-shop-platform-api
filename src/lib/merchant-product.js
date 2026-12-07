@@ -9,6 +9,7 @@ function isUnknownColumnError(err) {
     /unknown column/i.test(msg) ||
     /does not exist in the current database/i.test(msg) ||
     /foodInfoJson/i.test(msg) ||
+    /sellWhenOutOfStock/i.test(msg) ||
     /description/i.test(msg)
   );
 }
@@ -24,6 +25,7 @@ const buyerProductScalars = {
   compareAtKs: true,
   compareAtB2bKs: true,
   stock: true,
+  sellWhenOutOfStock: true,
   categoryId: true,
   badge: true,
   imageUrl: true,
@@ -45,26 +47,79 @@ const buyerShopSelect = {
   features: true,
 };
 
-function buyerProductSelect(includeFoodInfo) {
+function buyerProductSelect(includeFoodInfo, includeSellOos = true) {
+  const scalars = { ...buyerProductScalars };
+  if (!includeSellOos) delete scalars.sellWhenOutOfStock;
   return {
-    ...buyerProductScalars,
+    ...scalars,
     ...(includeFoodInfo ? { foodInfoJson: true } : {}),
     shop: { select: buyerShopSelect },
   };
 }
 
 /**
- * Mall / App catalog findMany that survives missing Product.foodInfoJson.
- * Prefers including foodInfoJson when the column exists.
+ * Drop sellWhenOutOfStock predicates when the column is missing on Hostinger.
+ * Keeps stock > 0 filter so mall still hides empty SKUs safely.
+ */
+export function stripSellWhenOutOfStockWhere(where) {
+  if (!where || typeof where !== "object") return where;
+  if (Array.isArray(where)) {
+    return where
+      .map((w) => stripSellWhenOutOfStockWhere(w))
+      .filter((w) => w != null && (typeof w !== "object" || Object.keys(w).length > 0));
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(where)) {
+    if (k === "sellWhenOutOfStock") continue;
+    if (k === "OR" && Array.isArray(v)) {
+      const hasStockGt = v.some(
+        (clause) =>
+          clause &&
+          typeof clause === "object" &&
+          clause.stock &&
+          typeof clause.stock === "object" &&
+          clause.stock.gt != null,
+      );
+      const hasSellOos = v.some(
+        (clause) =>
+          clause &&
+          typeof clause === "object" &&
+          Object.prototype.hasOwnProperty.call(clause, "sellWhenOutOfStock"),
+      );
+      if (hasStockGt && hasSellOos) {
+        out.stock = { gt: 0 };
+        continue;
+      }
+      const nextOr = stripSellWhenOutOfStockWhere(v);
+      if (Array.isArray(nextOr) && nextOr.length) out.OR = nextOr;
+      continue;
+    }
+    if (k === "AND" && Array.isArray(v)) {
+      const nextAnd = stripSellWhenOutOfStockWhere(v);
+      if (Array.isArray(nextAnd) && nextAnd.length) out.AND = nextAnd;
+      continue;
+    }
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      out[k] = stripSellWhenOutOfStockWhere(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Mall / App catalog findMany that survives missing Product.foodInfoJson
+ * and Product.sellWhenOutOfStock (Hostinger drift before ensure-schema runs).
  */
 export async function findBuyerProducts(args = {}) {
   const { where, orderBy, skip, take } = args;
   await ensureProductFoodInfoColumn().catch(() => {});
 
-  async function run(includeFoodInfo) {
+  async function run(includeFoodInfo, includeSellOos, whereOverride) {
     return prisma.product.findMany({
-      where,
-      select: buyerProductSelect(includeFoodInfo),
+      where: whereOverride ?? where,
+      select: buyerProductSelect(includeFoodInfo, includeSellOos),
       ...(orderBy ? { orderBy } : {}),
       ...(skip != null ? { skip } : {}),
       ...(take != null ? { take } : {}),
@@ -72,11 +127,22 @@ export async function findBuyerProducts(args = {}) {
   }
 
   try {
-    return await run(true);
+    return await run(true, true);
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
-  return run(false);
+  try {
+    return await run(false, true);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  const safeWhere = stripSellWhenOutOfStockWhere(where);
+  try {
+    return await run(false, false, safeWhere);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  return run(true, false, safeWhere);
 }
 
 /** Single SKU for mall/app PDP — same resilience as findBuyerProducts. */
@@ -84,19 +150,30 @@ export async function findBuyerProduct(args = {}) {
   const { where } = args;
   await ensureProductFoodInfoColumn().catch(() => {});
 
-  async function run(includeFoodInfo) {
+  async function run(includeFoodInfo, includeSellOos, whereOverride) {
     return prisma.product.findFirst({
-      where,
-      select: buyerProductSelect(includeFoodInfo),
+      where: whereOverride ?? where,
+      select: buyerProductSelect(includeFoodInfo, includeSellOos),
     });
   }
 
   try {
-    return await run(true);
+    return await run(true, true);
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
-  return run(false);
+  try {
+    return await run(false, true);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  const safeWhere = stripSellWhenOutOfStockWhere(where);
+  try {
+    return await run(false, false, safeWhere);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  return run(true, false, safeWhere);
 }
 
 /** Admin products table — never SELECT foodInfoJson/description (Hostinger drift). */
@@ -106,6 +183,7 @@ const adminProductSelect = {
   imageUrl: true,
   priceKs: true,
   stock: true,
+  sellWhenOutOfStock: true,
   active: true,
   barcode: true,
   shopId: true,
@@ -128,25 +206,25 @@ export async function findAdminProducts(opts = {}) {
 
   await ensureProductFoodInfoColumn().catch(() => {});
 
-  async function viaPrisma() {
+  async function viaPrisma(includeSellOos = true) {
+    const select = { ...adminProductSelect };
+    if (!includeSellOos) delete select.sellWhenOutOfStock;
     return prisma.product.findMany({
       where,
-      select: adminProductSelect,
+      select,
       orderBy: [{ updatedAt: "desc" }],
       take,
     });
   }
 
   try {
-    return await viaPrisma();
+    return await viaPrisma(true);
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
 
-  await ensureProductFoodInfoColumn().catch(() => {});
-
   try {
-    return await viaPrisma();
+    return await viaPrisma(false);
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }

@@ -20,8 +20,26 @@ import {
   findBuyerProducts,
   sellChannelWhere,
   buyerStockWhere,
+  stripSellWhenOutOfStockWhere,
 } from "../lib/merchant-product.js";
 import { ensureSellWhenOutOfStockColumn } from "../lib/ensure-schema.js";
+
+async function countBuyerProductsSafe(where) {
+  try {
+    return await prisma.product.count({ where });
+  } catch (err) {
+    const msg = String(err?.message || err || "");
+    if (
+      err?.code === "P2022" ||
+      /unknown column|sellWhenOutOfStock/i.test(msg)
+    ) {
+      return prisma.product.count({
+        where: stripSellWhenOutOfStockWhere(where),
+      });
+    }
+    throw err;
+  }
+}
 import { optionalAuth } from "../middlewares/auth.middleware.js";
 import { normalizePhone } from "../lib/phone.js";
 import { isRegisteredBuyer } from "../lib/shop-customers.js";
@@ -75,18 +93,34 @@ router.get("/categories", async (_req, res) => {
     await ensureCategoriesSeeded();
 
     await ensureSellWhenOutOfStockColumn().catch(() => {});
-    const used = await prisma.product.groupBy({
-      by: ["categoryId"],
-      where: {
-        AND: [
-          { ...sellChannelWhere("app") },
-          buyerStockWhere(),
-          { categoryId: { not: null } },
-          { categoryId: { not: "" } },
-          { shop: appShopGate },
-        ],
-      },
-    });
+    const catWhere = {
+      AND: [
+        { ...sellChannelWhere("app") },
+        buyerStockWhere(),
+        { categoryId: { not: null } },
+        { categoryId: { not: "" } },
+        { shop: appShopGate },
+      ],
+    };
+    let used;
+    try {
+      used = await prisma.product.groupBy({
+        by: ["categoryId"],
+        where: catWhere,
+      });
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      if (
+        err?.code !== "P2022" &&
+        !/unknown column|sellWhenOutOfStock/i.test(msg)
+      ) {
+        throw err;
+      }
+      used = await prisma.product.groupBy({
+        by: ["categoryId"],
+        where: stripSellWhenOutOfStockWhere(catWhere),
+      });
+    }
     const usedIds = used
       .map((r) => (r.categoryId != null ? String(r.categoryId).trim() : ""))
       .filter(Boolean);
@@ -186,7 +220,7 @@ router.get("/", async (req, res) => {
     /** Fetch a bit more than one page so retail-null (B2B-only) rows can be dropped. */
     const fetchTake = Math.min(500, limit + 24);
     const [totalRaw, products] = await Promise.all([
-      prisma.product.count({ where }),
+      countBuyerProductsSafe(where),
       findBuyerProducts({
         where,
         orderBy: { updatedAt: "desc" },

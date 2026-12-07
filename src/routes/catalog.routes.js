@@ -185,8 +185,28 @@ router.get("/", async (req, res) => {
       ],
     };
 
+    const { stripSellWhenOutOfStockWhere } = await import(
+      "../lib/merchant-product.js"
+    );
+    async function countSafe(w) {
+      try {
+        return await prisma.product.count({ where: w });
+      } catch (err) {
+        const msg = String(err?.message || err || "");
+        if (
+          err?.code === "P2022" ||
+          /unknown column|sellWhenOutOfStock/i.test(msg)
+        ) {
+          return prisma.product.count({
+            where: stripSellWhenOutOfStockWhere(w),
+          });
+        }
+        throw err;
+      }
+    }
+
     const [total, products] = await Promise.all([
-      prisma.product.count({ where }),
+      countSafe(where),
       findBuyerProducts({
         where,
         orderBy: { updatedAt: "desc" },

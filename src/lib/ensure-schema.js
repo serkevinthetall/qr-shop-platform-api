@@ -502,18 +502,18 @@ export async function ensureSellWhenOutOfStockColumn() {
       ADD COLUMN \`sellWhenOutOfStock\` BOOLEAN NOT NULL DEFAULT false
     `);
     console.log("ensure-schema: added Product.sellWhenOutOfStock");
+    sellWhenOutOfStockReady = true;
   } catch (err) {
     if (isDupColumn(err)) {
-      /* already migrated */
-    } else {
-      console.warn(
-        "ensure-schema: sellWhenOutOfStock",
-        String(err?.message || err).slice(0, 240),
-      );
-      throw err;
+      sellWhenOutOfStockReady = true;
+      return;
     }
+    /** Do not throw — callers fall back without the column so mall/orders stay up. */
+    console.warn(
+      "ensure-schema: sellWhenOutOfStock",
+      String(err?.message || err).slice(0, 240),
+    );
   }
-  sellWhenOutOfStockReady = true;
 }
 
 export async function ensureAttributesJsonLongText() {
