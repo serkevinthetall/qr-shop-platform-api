@@ -492,10 +492,81 @@ export async function ensureCompareAtB2bKsColumn() {
  * Widen so __promotion / __compareAtB2bKs survive product saves.
  */
 let sellWhenOutOfStockReady = false;
+let sellWhenOutOfStockBackfillReady = false;
+
+/**
+ * One-shot: existing stock ≤ 0 SKUs keep selling (pre–hide-OOS behavior).
+ * Merchants can turn the toggle Off later per product.
+ */
+async function backfillSellWhenOutOfStockForExistingOos() {
+  if (sellWhenOutOfStockBackfillReady) return;
+  try {
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`PlatformSettings\`
+        ADD COLUMN \`sellWhenOutOfStockBackfilled\` TINYINT(1) NOT NULL DEFAULT 0
+      `);
+      console.log(
+        "ensure-schema: added PlatformSettings.sellWhenOutOfStockBackfilled",
+      );
+    } catch (err) {
+      if (!isDupColumn(err)) {
+        console.warn(
+          "ensure-schema: sellWhenOutOfStockBackfilled col",
+          String(err?.message || err).slice(0, 240),
+        );
+      }
+    }
+
+    const rows = await prisma.$queryRawUnsafe(`
+      SELECT \`sellWhenOutOfStockBackfilled\` AS done
+      FROM \`PlatformSettings\`
+      WHERE \`id\` = 'default'
+      LIMIT 1
+    `);
+    const done =
+      Array.isArray(rows) &&
+      rows[0] &&
+      (rows[0].done === 1 ||
+        rows[0].done === true ||
+        rows[0].done === "1");
+    if (done) {
+      sellWhenOutOfStockBackfillReady = true;
+      return;
+    }
+
+    const updated = await prisma.$executeRawUnsafe(`
+      UPDATE \`Product\`
+      SET \`sellWhenOutOfStock\` = 1
+      WHERE \`stock\` <= 0 AND \`sellWhenOutOfStock\` = 0
+    `);
+    await prisma.$executeRawUnsafe(`
+      UPDATE \`PlatformSettings\`
+      SET \`sellWhenOutOfStockBackfilled\` = 1
+      WHERE \`id\` = 'default'
+    `);
+    if (Number(updated) > 0) {
+      console.log(
+        `ensure-schema: sellWhenOutOfStock ON for ${updated} existing OOS product(s)`,
+      );
+    } else {
+      console.log("ensure-schema: sellWhenOutOfStock OOS backfill complete (0 rows)");
+    }
+    sellWhenOutOfStockBackfillReady = true;
+  } catch (err) {
+    console.warn(
+      "ensure-schema: sellWhenOutOfStock backfill",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+}
 
 /** Odoo-style continue-selling when stock is 0. */
 export async function ensureSellWhenOutOfStockColumn() {
-  if (sellWhenOutOfStockReady) return;
+  if (sellWhenOutOfStockReady) {
+    await backfillSellWhenOutOfStockForExistingOos();
+    return;
+  }
   try {
     await prisma.$executeRawUnsafe(`
       ALTER TABLE \`Product\`
@@ -506,14 +577,16 @@ export async function ensureSellWhenOutOfStockColumn() {
   } catch (err) {
     if (isDupColumn(err)) {
       sellWhenOutOfStockReady = true;
+    } else {
+      /** Do not throw — callers fall back without the column so mall/orders stay up. */
+      console.warn(
+        "ensure-schema: sellWhenOutOfStock",
+        String(err?.message || err).slice(0, 240),
+      );
       return;
     }
-    /** Do not throw — callers fall back without the column so mall/orders stay up. */
-    console.warn(
-      "ensure-schema: sellWhenOutOfStock",
-      String(err?.message || err).slice(0, 240),
-    );
   }
+  await backfillSellWhenOutOfStockForExistingOos();
 }
 
 export async function ensureAttributesJsonLongText() {
