@@ -30,6 +30,8 @@ function emptyAgg(seed = {}) {
     lastOrderAt: null,
     firstSeenAt: null,
     wholesaleAllowed: false,
+    priceListId: null,
+    priceListName: null,
     note: null,
     shopId: seed.shopId || null,
     shopName: seed.shopName || null,
@@ -236,6 +238,7 @@ export async function listCustomers(opts = {}) {
       touchDates(row, a.createdAt?.toISOString?.() || a.createdAt);
     }
     row.wholesaleAllowed = Boolean(a.b2bAllowed);
+    row.priceListId = a.priceListId || null;
     row.note = a.note || row.note;
     if (buyer?.email) row.email = buyer.email;
     if (buyer?.id) row.buyerId = buyer.id;
@@ -251,6 +254,27 @@ export async function listCustomers(opts = {}) {
   }
 
   let list = [...map.values()];
+
+  /** Attach price list names when column/lists exist. */
+  const listIds = [
+    ...new Set(list.map((r) => r.priceListId).filter(Boolean)),
+  ];
+  if (listIds.length) {
+    try {
+      const lists = await prisma.priceList.findMany({
+        where: { id: { in: listIds } },
+        select: { id: true, name: true },
+      });
+      const nameById = new Map(lists.map((l) => [l.id, l.name]));
+      for (const row of list) {
+        if (row.priceListId) {
+          row.priceListName = nameById.get(row.priceListId) || null;
+        }
+      }
+    } catch {
+      /* price lists table may not exist yet */
+    }
+  }
 
   /**
    * Platform admin (no shop filter): include every buyer User (registered App

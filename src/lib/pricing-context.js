@@ -23,11 +23,19 @@ export async function resolvePricingContext(shopId, phone) {
   const base = channelsFromListingMode(resolveListingMode(shop.features));
 
   let b2bAllowed = false;
+  let priceListId = null;
   if (normalized) {
     const access = await prisma.guestPhoneAccess.findUnique({
       where: { shopId_phone: { shopId, phone: normalized } },
     });
     b2bAllowed = Boolean(access?.b2bAllowed);
+    priceListId = access?.priceListId || null;
+  }
+
+  const priceListsEnabled = Boolean(shop.features?.priceListsEnabled);
+  /** With price lists On, a list attachment also unlocks B2B channel for list SKUs. */
+  if (priceListsEnabled && priceListId) {
+    b2bAllowed = true;
   }
 
   const shopOffersB2c = base.b2cEnabled;
@@ -46,6 +54,11 @@ export async function resolvePricingContext(shopId, phone) {
       activeChannel = "b2b";
     } else if (shopOffersB2b && b2bAllowed) {
       // Phone on merchant B2B list → wholesale (retail still returned as fallback for SKUs without WS price)
+      viewerB2c = shopOffersB2c;
+      viewerB2b = true;
+      activeChannel = "b2b";
+    } else if (priceListsEnabled && priceListId) {
+      /** List customer on a retail-primary shop: still allow B2B for list-priced SKUs. */
       viewerB2c = shopOffersB2c;
       viewerB2b = true;
       activeChannel = "b2b";
@@ -70,6 +83,8 @@ export async function resolvePricingContext(shopId, phone) {
     showBoth: false,
     activeChannel,
     b2bAllowed,
+    priceListsEnabled,
+    priceListId,
     shopOffersB2c,
     shopOffersB2b,
   };

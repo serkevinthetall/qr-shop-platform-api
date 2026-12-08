@@ -208,6 +208,41 @@ model Shop {
   chatThreads ChatThread[]
   portalThreads PortalThread[]
   stockMoves  StockMove[]
+  priceLists  PriceList[]
+}
+
+/**
+ * Named wholesale price list (shop profile → Price lists when enabled).
+ * Items are per Product row (variants are separate Product ids).
+ */
+model PriceList {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items     PriceListItem[]
+  phones    GuestPhoneAccess[]
+
+  @@index([shopId])
+}
+
+model PriceListItem {
+  id          String    @id @default(cuid())
+  priceListId String
+  priceList   PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /** Wholesale Ks for this list + variant */
+  priceKs     Int
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([priceListId, productId])
+  @@index([productId])
+  @@index([priceListId])
 }
 
 /** Modules + Marketplace listing mode (B2C / B2B / both / portfolio) */
@@ -225,6 +260,12 @@ model ShopFeatures {
   /** Always treated as On in apps — delivery pricing is core, not a module. */
   deliveryModuleEnabled  Boolean         @default(true)
   memberPointsEnabled    Boolean         @default(false)
+  /**
+   * Merchant shop-profile toggle. When On, SKUs on a PriceList gate wholesale:
+   * only customers attached to that list see list prices; others get retail.
+   * SKUs not on any list keep shared priceB2bKs behavior.
+   */
+  priceListsEnabled      Boolean         @default(false)
   /** Source of truth for mall presence + selling */
   listingMode            ShopListingMode @default(b2c)
   /**
@@ -245,12 +286,19 @@ model GuestPhoneAccess {
   shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
   phone      String
   b2bAllowed Boolean  @default(false)
+  /**
+   * When ShopFeatures.priceListsEnabled: attach this phone to a list.
+   * null = normal buyer (no list wholesale on gated SKUs).
+   */
+  priceListId String?
+  priceList   PriceList? @relation(fields: [priceListId], references: [id], onDelete: SetNull)
   note       String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   @@unique([shopId, phone])
   @@index([phone])
+  @@index([priceListId])
 }
 
 /**
@@ -354,6 +402,7 @@ model Product {
   reviews      Review[]
   views        ProductView[]
   stockMoves   StockMove[]
+  priceListItems PriceListItem[]
 
   @@index([shopId, active, showOnWebsite])
   @@index([shopId, active, sellOnMarketplace])

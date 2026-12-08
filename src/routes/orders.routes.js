@@ -17,7 +17,6 @@ import { normalizePhone } from "../lib/phone.js";
 import { resolvePricingContext } from "../lib/pricing-context.js";
 import { resolveDeliveryOptions } from "../lib/delivery-fee.js";
 import { townshipLabel } from "../lib/township.js";
-import { resolveUnitPrice } from "../lib/mall-product.js";
 import {
   payableQty,
   readPromotionFromAttributes,
@@ -30,6 +29,10 @@ import {
   ensureOrderMerchantLastReadColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
+import {
+  loadShopPriceListState,
+  resolveUnitPriceWithPriceList,
+} from "../lib/price-list.js";
 import { publishOrderEvent } from "../lib/realtime.js";
 import { notifyShopNewOrder } from "../lib/merchant-notify.js";
 import {
@@ -189,6 +192,10 @@ async function assertChannelAllowed(
     if (allowQtyWholesale) {
       return { ok: true, ctx };
     }
+    /** Price-list customer may pay list wholesale even if shop listingMode is retail-primary. */
+    if (ctx.priceListsEnabled && ctx.priceListId) {
+      return { ok: true, ctx };
+    }
     if (!ctx.shopOffersB2b) {
       return { ok: false, message: "B2B is not open for this shop" };
     }
@@ -202,12 +209,19 @@ async function assertChannelAllowed(
   return { ok: true, ctx };
 }
 
-async function resolveLines(shopId, channel, rawLines, sellWhere = { active: true }) {
+async function resolveLines(
+  shopId,
+  channel,
+  rawLines,
+  sellWhere = { active: true },
+  phone = null,
+) {
   try {
     await ensureWholesaleMinQtyColumn();
   } catch {
     /* logged in ensure-schema */
   }
+  const priceListState = await loadShopPriceListState(shopId, phone);
   const priced = [];
   for (const line of rawLines) {
     const qty = line.qty;
@@ -242,12 +256,35 @@ async function resolveLines(shopId, channel, rawLines, sellWhere = { active: tru
           },
         };
       }
-      const resolved = resolveUnitPrice(product, qty, channel);
+      const resolved = resolveUnitPriceWithPriceList(
+        product,
+        qty,
+        channel,
+        priceListState,
+      );
       if (resolved.unitKs == null) {
         return {
           error: {
             status: 400,
             message: `No price for ${product.name}`,
+          },
+        };
+      }
+      /**
+       * Client asked for B2B on a price-list–gated SKU without access →
+       * resolver forced retail; reject spoofed wholesale checkout.
+       */
+      if (
+        channel === "b2b" &&
+        priceListState.enabled &&
+        priceListState.productIdsOnAnyList.has(product.id) &&
+        !priceListState.itemsByProductId.has(product.id)
+      ) {
+        return {
+          error: {
+            status: 403,
+            message: `Wholesale is unavailable for ${product.name} on your account`,
+            code: "wholesale_unavailable",
           },
         };
       }
@@ -348,7 +385,13 @@ async function createOrderPayload(
   }
 
   const sellWhere = sellWhereForCheckout({ clientSurface, source });
-  const pricedEarly = await resolveLines(b.shopId, b.channel, b.lines, sellWhere);
+  const pricedEarly = await resolveLines(
+    b.shopId,
+    b.channel,
+    b.lines,
+    sellWhere,
+    phone,
+  );
   if (pricedEarly.error) return { error: pricedEarly.error };
   const usedQtyWholesale = pricedEarly.lines.some((l) => l.byQty);
   const effectiveChannel = pricedEarly.lines.some((l) => l.channel === "b2b")

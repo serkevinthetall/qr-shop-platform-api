@@ -17,6 +17,7 @@ let shopSubscriptionReady = false;
 let platformSettingsMerchantMaintReady = false;
 let compareAtB2bReady = false;
 let attributesJsonLongTextReady = false;
+let priceListsReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -607,6 +608,121 @@ export async function ensureAttributesJsonLongText() {
   attributesJsonLongTextReady = true;
 }
 
+/**
+ * Shop price lists (Hostinger may lack prisma db push).
+ * ShopFeatures.priceListsEnabled + PriceList + PriceListItem + GuestPhoneAccess.priceListId
+ */
+export async function ensurePriceListsSchema() {
+  if (priceListsReady) return;
+  try {
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`ShopFeatures\`
+        ADD COLUMN \`priceListsEnabled\` BOOLEAN NOT NULL DEFAULT false
+      `);
+      console.log("ensure-schema: added ShopFeatures.priceListsEnabled");
+    } catch (err) {
+      if (!isDupColumn(err)) {
+        console.warn(
+          "ensure-schema: priceListsEnabled",
+          String(err?.message || err).slice(0, 240),
+        );
+      }
+    }
+
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`PriceList\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`shopId\` VARCHAR(191) NOT NULL,
+        \`name\` VARCHAR(191) NOT NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        INDEX \`PriceList_shopId_idx\` (\`shopId\`),
+        CONSTRAINT \`PriceList_shopId_fkey\`
+          FOREIGN KEY (\`shopId\`) REFERENCES \`Shop\`(\`id\`)
+          ON DELETE CASCADE ON UPDATE CASCADE
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`PriceListItem\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`priceListId\` VARCHAR(191) NOT NULL,
+        \`productId\` VARCHAR(191) NOT NULL,
+        \`priceKs\` INT NOT NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`PriceListItem_priceListId_productId_key\` (\`priceListId\`, \`productId\`),
+        INDEX \`PriceListItem_productId_idx\` (\`productId\`),
+        INDEX \`PriceListItem_priceListId_idx\` (\`priceListId\`),
+        CONSTRAINT \`PriceListItem_priceListId_fkey\`
+          FOREIGN KEY (\`priceListId\`) REFERENCES \`PriceList\`(\`id\`)
+          ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT \`PriceListItem_productId_fkey\`
+          FOREIGN KEY (\`productId\`) REFERENCES \`Product\`(\`id\`)
+          ON DELETE CASCADE ON UPDATE CASCADE
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`GuestPhoneAccess\`
+        ADD COLUMN \`priceListId\` VARCHAR(191) NULL
+      `);
+      console.log("ensure-schema: added GuestPhoneAccess.priceListId");
+    } catch (err) {
+      if (!isDupColumn(err)) {
+        console.warn(
+          "ensure-schema: GuestPhoneAccess.priceListId",
+          String(err?.message || err).slice(0, 240),
+        );
+      }
+    }
+
+    try {
+      await prisma.$executeRawUnsafe(`
+        CREATE INDEX \`GuestPhoneAccess_priceListId_idx\`
+        ON \`GuestPhoneAccess\`(\`priceListId\`)
+      `);
+    } catch (err) {
+      const msg = String(err?.message || err);
+      if (!/Duplicate|already exists/i.test(msg)) {
+        console.warn(
+          "ensure-schema: GuestPhoneAccess_priceListId_idx",
+          msg.slice(0, 240),
+        );
+      }
+    }
+
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`GuestPhoneAccess\`
+        ADD CONSTRAINT \`GuestPhoneAccess_priceListId_fkey\`
+          FOREIGN KEY (\`priceListId\`) REFERENCES \`PriceList\`(\`id\`)
+          ON DELETE SET NULL ON UPDATE CASCADE
+      `);
+    } catch (err) {
+      const msg = String(err?.message || err);
+      if (!/Duplicate|already exists/i.test(msg)) {
+        console.warn(
+          "ensure-schema: GuestPhoneAccess_priceListId_fkey",
+          msg.slice(0, 240),
+        );
+      }
+    }
+
+    console.log("ensure-schema: ensured PriceList tables");
+    priceListsReady = true;
+  } catch (err) {
+    console.warn(
+      "ensure-schema: price lists",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -627,5 +743,6 @@ export async function ensureSchemaPatches() {
     ensureSellWhenOutOfStockColumn().catch(() => {}),
     ensureShopSubscriptionColumns().catch(() => {}),
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),
+    ensurePriceListsSchema().catch(() => {}),
   ]);
 }

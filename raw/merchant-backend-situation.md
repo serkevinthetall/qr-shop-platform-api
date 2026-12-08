@@ -23,8 +23,16 @@ Orders stay on `/api/orders` (shop-scoped for merchant/staff). Modules toggles r
 | Staff roster | `GET/POST /api/merchant/staff`, `PATCH` · `DELETE …/:id` (needs `staffEnabled`) |
 | POS charge | `POST /api/merchant/pos/charge`, `GET /api/merchant/pos/orders` (`posEnabled`) |
 | Coupons | `GET/POST /api/merchant/coupons` (`couponCodesEnabled`) |
+| Price lists (shop profile) | `PATCH /api/shops/:id/features` `{ priceListsEnabled }` · `CRUD /api/merchant/price-lists` · `PUT …/:id/items` · `PATCH /api/merchant/customers/:phone/price-list` |
 | Guest B2B phones / QR | `GET/PUT /api/merchant/guest-phones`, `GET/POST /api/merchant/guest-qr` |
 | Listing mode shortcut | `GET/PATCH /api/merchant/channels` |
+
+## Price lists (2026-12-08)
+
+- **Toggle:** `ShopFeatures.priceListsEnabled` (merchant shop profile; default Off).
+- **Data:** `PriceList` + `PriceListItem` (per Product/variant `priceKs`) · `GuestPhoneAccess.priceListId`.
+- **Resolver:** `src/lib/price-list.js` — list SKUs gate wholesale; attached customers get list Ks; non-list SKUs keep shared `priceB2bKs`. Orders use this on place; `GET /api/shops/:id/products?phone=` returns `wholesaleUnavailable` / list prices.
+- **Ensure:** `ensurePriceListsSchema()` in `ensure-schema.js` (Hostinger-safe).
 | Messages / enquiries | `GET /api/merchant/enquiries`, `PATCH …/:id` |
 | Guides | `GET /api/merchant/guides` |
 | Product photos | `POST /api/uploads?kind=products` |

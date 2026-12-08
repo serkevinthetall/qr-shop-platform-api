@@ -32,6 +32,11 @@ import {
   approvalSubscriptionData,
   subscriptionPayload,
 } from "../lib/shop-subscription.js";
+import {
+  loadShopPriceListState,
+  wholesaleDisplayForProduct,
+} from "../lib/price-list.js";
+import { normalizePhone } from "../lib/phone.js";
 
 const router = Router();
 
@@ -243,6 +248,13 @@ router.get("/:id/products", async (req, res) => {
     const ch = publicShopChannels(shop.features);
     const storeStyle = parseStoreStyle(shop.storeStyleJson);
     const openingHours = parseOpeningHours(shop.openingHoursJson);
+    const viewerPhone = normalizePhone(
+      String(req.query.phone || req.headers["x-buyer-phone"] || ""),
+    );
+    const priceListState = await loadShopPriceListState(
+      shop.id,
+      viewerPhone || null,
+    );
 
     return ok(res, {
       shop: {
@@ -265,6 +277,7 @@ router.get("/:id/products", async (req, res) => {
         listingMode: ch.listingMode,
         portfolioOnly: ch.portfolioOnly,
         canOrder: ch.canOrder,
+        priceListsEnabled: Boolean(shop.features?.priceListsEnabled),
         channels: {
           b2cEnabled: ch.b2cEnabled,
           b2bEnabled: ch.b2bEnabled,
@@ -281,10 +294,8 @@ router.get("/:id/products", async (req, res) => {
             /* ignore */
           }
         }
-        const priceB2bNum =
-          p.priceB2bKs != null && Number(p.priceB2bKs) > 0
-            ? Math.floor(Number(p.priceB2bKs))
-            : null;
+        const ws = wholesaleDisplayForProduct(p, priceListState);
+        const priceB2bNum = ws.priceB2bKs;
         const compareCandidates = [
           Number(p.compareAtB2bKs),
           Number(attributes.__compareAtB2bKs),
@@ -303,9 +314,12 @@ router.get("/:id/products", async (req, res) => {
           productId: p.id,
           name: p.name,
           priceB2cKs: p.priceKs,
-          priceB2bKs: p.priceB2bKs ?? null,
+          priceB2bKs: ws.priceB2bKs,
+          wholesaleUnavailable: ws.wholesaleUnavailable,
+          wholesalePriceSource: ws.priceSource,
+          onPriceList: ws.onPriceList,
           wholesaleMinQty:
-            p.priceB2bKs != null &&
+            ws.priceB2bKs != null &&
             p.wholesaleMinQty != null &&
             Number(p.wholesaleMinQty) > 0
               ? Math.floor(Number(p.wholesaleMinQty))
@@ -441,7 +455,10 @@ const ADMIN_MODULE_KEYS = [
   "memberPointsEnabled",
 ];
 
-/** PATCH /api/shops/:id/features — Admin toggles modules; merchant listingMode only */
+/** Shop-profile toggles — merchant (owner) or admin may set. */
+const MERCHANT_FEATURE_KEYS = ["priceListsEnabled"];
+
+/** PATCH /api/shops/:id/features — Admin toggles modules; merchant listingMode + price lists */
 router.patch(
   "/:id/features",
   requireAuth,
@@ -463,6 +480,9 @@ router.patch(
       for (const key of ADMIN_MODULE_KEYS) {
         if (typeof req.body[key] === "boolean") data[key] = req.body[key];
       }
+    }
+    for (const key of MERCHANT_FEATURE_KEYS) {
+      if (typeof req.body[key] === "boolean") data[key] = req.body[key];
     }
 
     const mode = normalizeListingMode(req.body.listingMode);
@@ -486,6 +506,7 @@ router.patch(
     return ok(res, {
       ...features,
       ...publicShopChannels(features),
+      priceListsEnabled: Boolean(features.priceListsEnabled),
     });
   },
 );

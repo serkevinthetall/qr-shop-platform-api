@@ -226,4 +226,56 @@ router.patch("/customers/:phone/note", async (req, res) => {
   return ok(res, { phone: row.phone, note: row.note });
 });
 
+const priceListAttachSchema = z.object({
+  /** null / "" clears attachment */
+  priceListId: z.string().nullable().optional(),
+});
+
+/**
+ * PATCH /api/merchant/customers/:phone/price-list
+ * Attach customer phone to a shop price list (or clear).
+ */
+router.patch("/customers/:phone/price-list", async (req, res) => {
+  const shopId = shopIdOrFail(req, res);
+  if (!shopId) return;
+  const parsed = priceListAttachSchema.safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "priceListId required");
+
+  const phone = normalizePhone(req.params.phone);
+  if (!phone) return fail(res, 400, "phone required");
+
+  let priceListId =
+    parsed.data.priceListId == null || parsed.data.priceListId === ""
+      ? null
+      : String(parsed.data.priceListId);
+  let priceListName = null;
+
+  if (priceListId) {
+    const list = await prisma.priceList.findFirst({
+      where: { id: priceListId, shopId },
+      select: { id: true, name: true },
+    });
+    if (!list) return fail(res, 404, "Price list not found");
+    priceListId = list.id;
+    priceListName = list.name;
+  }
+
+  const row = await prisma.guestPhoneAccess.upsert({
+    where: { shopId_phone: { shopId, phone } },
+    create: {
+      shopId,
+      phone,
+      b2bAllowed: false,
+      priceListId,
+    },
+    update: { priceListId },
+  });
+
+  return ok(res, {
+    phone: row.phone,
+    priceListId: row.priceListId,
+    priceListName,
+  });
+});
+
 export default router;
