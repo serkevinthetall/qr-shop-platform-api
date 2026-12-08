@@ -10,6 +10,10 @@ import {
   pricesForContext,
   resolvePricingContext,
 } from "../lib/pricing-context.js";
+import {
+  loadShopPriceListState,
+  wholesaleDisplayForProduct,
+} from "../lib/price-list.js";
 import { sellChannelWhere } from "../lib/merchant-product.js";
 import { foodInfoForBuyer } from "../lib/food-info.js";
 import {
@@ -472,6 +476,11 @@ router.get("/products", requireGuest, async (req, res) => {
       take: 200,
     });
 
+    const priceListState = await loadShopPriceListState(
+      req.guest.shopId,
+      req.guest.phone || null,
+    );
+
     return ok(res, {
       pricing: {
         listingMode: ctx.listingMode,
@@ -485,13 +494,12 @@ router.get("/products", requireGuest, async (req, res) => {
       },
       products: products.map((p) => {
         const priced = pricesForContext(p, ctx);
-        // Always surface both list prices when set so Marketplace cards can show wholesale.
+        // Always surface retail when set so Marketplace cards can show it.
         if (p.priceKs != null && priced.priceB2cKs == null) {
           priced.priceB2cKs = p.priceKs;
         }
-        if (p.priceB2bKs != null && priced.priceB2bKs == null) {
-          priced.priceB2bKs = p.priceB2bKs;
-        }
+        const ws = wholesaleDisplayForProduct(p, priceListState);
+        priced.priceB2bKs = ws.priceB2bKs;
         let attributes = {};
         if (typeof p.attributesJson === "string") {
           try {
@@ -501,10 +509,7 @@ router.get("/products", requireGuest, async (req, res) => {
             /* ignore */
           }
         }
-        const priceB2bNum =
-          priced.priceB2bKs != null && Number(priced.priceB2bKs) > 0
-            ? Math.floor(Number(priced.priceB2bKs))
-            : null;
+        const priceB2bNum = ws.priceB2bKs;
         const compareCandidates = [
           Number(p.compareAtB2bKs),
           Number(attributes.__compareAtB2bKs),
@@ -520,8 +525,11 @@ router.get("/products", requireGuest, async (req, res) => {
           : null;
         return {
           ...priced,
+          wholesaleUnavailable: ws.wholesaleUnavailable,
+          wholesalePriceSource: ws.priceSource,
+          onPriceList: ws.onPriceList,
           wholesaleMinQty:
-            p.priceB2bKs != null &&
+            ws.priceB2bKs != null &&
             p.wholesaleMinQty != null &&
             Number(p.wholesaleMinQty) > 0
               ? Math.floor(Number(p.wholesaleMinQty))
