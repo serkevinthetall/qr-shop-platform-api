@@ -574,8 +574,32 @@ router.delete("/products/:id", async (req, res) => {
         where: { productId: existing.id },
         data: { productId: null },
       });
+      /** PriceListItem cascades on product delete; explicit clear is safer if FK missing. */
+      try {
+        await prisma.priceListItem.deleteMany({
+          where: { productId: existing.id },
+        });
+      } catch {
+        /* schema may lag */
+      }
       await prisma.product.delete({ where: { id: existing.id } });
       return ok(res, { id: existing.id, deleted: true });
+    }
+
+    /** Soft-delete: drop orphan list lines so they no longer gate wholesale. */
+    try {
+      const { purgeOrphanPriceListItems } = await import(
+        "../lib/price-list.js"
+      );
+      await purgeOrphanPriceListItems(shopId, existing.id);
+    } catch {
+      try {
+        await prisma.priceListItem.deleteMany({
+          where: { productId: existing.id },
+        });
+      } catch {
+        /* ignore */
+      }
     }
 
     const row = await updateShopProduct(existing.id, {

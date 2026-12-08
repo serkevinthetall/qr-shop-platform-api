@@ -527,6 +527,12 @@ model OrderLine {
   qty         Int
   unitKs      Int
   lineTotalKs Int
+  /** b2c | b2b — channel actually charged */
+  lineChannel String? @db.VarChar(8)
+  /** retail | shared | price_list | none */
+  priceSource String? @db.VarChar(16)
+  /** Price list id when priceSource = price_list */
+  priceListId String? @db.VarChar(191)
 }
 
 /**

@@ -723,6 +723,33 @@ export async function ensurePriceListsSchema() {
   }
 }
 
+/** OrderLine.lineChannel / priceSource / priceListId — price-list audit on placed orders. */
+let orderLinePriceMetaReady = false;
+export async function ensureOrderLinePriceMetaColumns() {
+  if (orderLinePriceMetaReady) return;
+  const cols = [
+    ["lineChannel", "VARCHAR(8) NULL"],
+    ["priceSource", "VARCHAR(16) NULL"],
+    ["priceListId", "VARCHAR(191) NULL"],
+  ];
+  for (const [name, ddl] of cols) {
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`OrderLine\` ADD COLUMN \`${name}\` ${ddl}
+      `);
+      console.log(`ensure-schema: added OrderLine.${name}`);
+    } catch (err) {
+      if (!isDupColumn(err)) {
+        console.warn(
+          `ensure-schema: OrderLine.${name}`,
+          String(err?.message || err).slice(0, 240),
+        );
+      }
+    }
+  }
+  orderLinePriceMetaReady = true;
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -744,5 +771,6 @@ export async function ensureSchemaPatches() {
     ensureShopSubscriptionColumns().catch(() => {}),
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),
     ensurePriceListsSchema().catch(() => {}),
+    ensureOrderLinePriceMetaColumns().catch(() => {}),
   ]);
 }

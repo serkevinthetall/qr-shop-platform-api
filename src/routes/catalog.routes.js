@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
-import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
+import {
+  optionalAuth,
+  requireAuth,
+  requireRole,
+} from "../middlewares/auth.middleware.js";
 import { toMallProduct, parseMallProductId } from "../lib/mall-product.js";
 import { defaultCategories, defaultHero } from "../lib/mall-meta.js";
 import { ensureCategoriesSeeded } from "../lib/categories.js";
@@ -11,8 +15,29 @@ import {
   findBuyerProducts,
   sellChannelWhere,
 } from "../lib/merchant-product.js";
+import { loadPriceListStatesByShopIds } from "../lib/price-list.js";
+import { normalizePhone } from "../lib/phone.js";
 
 const router = Router();
+
+/** Buyer phone for price-list resolve (query / header / signed-in user). */
+async function viewerPhoneForCatalog(req) {
+  const fromQuery = normalizePhone(
+    String(req.query.phone || req.headers["x-buyer-phone"] || ""),
+  );
+  if (fromQuery) return fromQuery;
+  const sub = req.user?.sub;
+  if (!sub) return null;
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: sub },
+      select: { phone: true },
+    });
+    return normalizePhone(user?.phone || "") || null;
+  } catch {
+    return null;
+  }
+}
 
 /** marketplace (web) | app — from query or X-QR-Client header */
 function catalogClientChannel(req) {
@@ -104,9 +129,9 @@ router.get("/hero", async (_req, res) => {
 
 /**
  * GET /api/catalog — Marketplace mall grid
- * Query: categoryId, shopId, q, deal, page, limit
+ * Query: categoryId, shopId, q, deal, page, limit, phone (optional price-list)
  */
-router.get("/", async (req, res) => {
+router.get("/", optionalAuth, async (req, res) => {
   try {
     const settings = await prisma.platformSettings.findUnique({
       where: { id: "default" },
@@ -215,10 +240,18 @@ router.get("/", async (req, res) => {
       }),
     ]);
 
+    const phone = await viewerPhoneForCatalog(req);
+    const priceListByShop = await loadPriceListStatesByShopIds(
+      products.map((p) => p.shopId),
+      phone,
+    );
+
     const mapped = [];
     for (const p of products) {
       try {
-        mapped.push(toMallProduct(p));
+        mapped.push(
+          toMallProduct(p, priceListByShop.get(p.shopId) || null),
+        );
       } catch (mapErr) {
         console.error("catalog map product", p?.id, mapErr);
       }
@@ -311,7 +344,7 @@ router.post("/:id/view", async (req, res) => {
  * GET /api/catalog/:id — PDP
  * Accepts composite `shopId__productId` or product id
  */
-router.get("/:id", async (req, res) => {
+router.get("/:id", optionalAuth, async (req, res) => {
   try {
     if (["categories", "hero", "publish", "view"].includes(req.params.id)) {
       return fail(res, 404, "Not found");
@@ -349,7 +382,15 @@ router.get("/:id", async (req, res) => {
       },
     });
     if (!product) return fail(res, 404, "Product not found");
-    return ok(res, toMallProduct(product));
+    const phone = await viewerPhoneForCatalog(req);
+    const priceListByShop = await loadPriceListStatesByShopIds(
+      [product.shopId],
+      phone,
+    );
+    return ok(
+      res,
+      toMallProduct(product, priceListByShop.get(product.shopId) || null),
+    );
   } catch (err) {
     console.error("catalog get", err);
     return fail(

@@ -3,6 +3,7 @@
  * Default: retail only.
  * When viewer has shop wholesale access: list_price uses B2B when set.
  * Qty-gated wholesale still returns retail + WS so the app can switch unit price.
+ * Price lists (when On): list SKUs use list Ks or wholesaleUnavailable.
  */
 import { mallPricesForProduct } from "./pricing-context.js";
 import { publicShopChannels } from "./shop-channels.js";
@@ -15,6 +16,7 @@ import {
   sellWhenOutOfStockOf,
   stockAllowsOrder,
 } from "./merchant-product.js";
+import { wholesaleDisplayForProduct } from "./price-list.js";
 
 function parseAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -71,24 +73,56 @@ function appWholesaleKs(p, features) {
 
 /**
  * @param {object} p Prisma product (+ shop.features)
- * @param {{ wholesaleShopIds?: Set<string> }} [viewer]
+ * @param {{
+ *   wholesaleShopIds?: Set<string>,
+ *   priceListState?: import("./price-list.js").ShopPriceListState|null,
+ * }} [viewer]
  */
 export function toAppCatalogProduct(p, viewer = {}) {
   const channels = publicShopChannels(p.shop?.features);
   if (channels.portfolioOnly) return null;
 
   const retail = appRetailKs(p);
-  const wholesale = appWholesaleKs(p);
-  const allowWs =
-    Boolean(viewer.wholesaleShopIds?.has?.(p.shopId)) && wholesale != null;
+  const sharedWholesale = appWholesaleKs(p);
+  const ws = wholesaleDisplayForProduct(
+    { id: p.id, priceB2bKs: sharedWholesale },
+    viewer.priceListState || null,
+  );
+
+  let wholesale = null;
+  let wholesaleUnavailable = false;
+  let allowWs = false;
+
+  if (ws.onPriceList) {
+    wholesaleUnavailable = ws.wholesaleUnavailable;
+    wholesale = ws.priceB2bKs;
+    allowWs = wholesale != null && wholesale > 0;
+  } else {
+    allowWs =
+      Boolean(viewer.wholesaleShopIds?.has?.(p.shopId)) &&
+      sharedWholesale != null;
+    wholesale = allowWs ? sharedWholesale : null;
+  }
 
   /** Hide SKU when neither price is usable for this viewer. */
-  if (!allowWs && (retail == null || retail <= 0)) return null;
-  if (allowWs && wholesale == null && (retail == null || retail <= 0)) {
+  if (!allowWs && (retail == null || retail <= 0) && !wholesaleUnavailable) {
+    return null;
+  }
+  if (
+    allowWs &&
+    wholesale == null &&
+    (retail == null || retail <= 0) &&
+    !wholesaleUnavailable
+  ) {
+    return null;
+  }
+  if (wholesaleUnavailable && (retail == null || retail <= 0)) {
     return null;
   }
 
   const activeKs = allowWs ? wholesale : retail;
+  if (activeKs == null || activeKs <= 0) return null;
+
   const stock = Math.max(0, Math.floor(Number(p.stock) || 0));
   const compareAtKs =
     retail != null &&
@@ -120,6 +154,9 @@ export function toAppCatalogProduct(p, viewer = {}) {
     priceB2cKs: retail,
     price: `${activeKs.toLocaleString()} Ks`,
     priceB2bKs: allowWs ? wholesale : null,
+    wholesaleUnavailable,
+    wholesalePriceSource: ws.priceSource,
+    onPriceList: ws.onPriceList,
     wholesaleMinQty: minQty,
     pricingChannel: allowWs ? "b2b" : "b2c",
     compareAtKs,
@@ -151,8 +188,8 @@ export function toAppCatalogProduct(p, viewer = {}) {
       stockAllowsOrder(p),
     channels: {
       b2cEnabled: retail != null,
-      b2bEnabled: allowWs,
-      showBoth: false,
+      b2bEnabled: allowWs || wholesaleUnavailable,
+      showBoth: Boolean(retail != null && (allowWs || wholesaleUnavailable)),
     },
     updatedAt: p.updatedAt?.toISOString?.() ?? p.updatedAt,
   };

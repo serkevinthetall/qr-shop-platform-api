@@ -11,7 +11,10 @@ import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail, requireShopOwner } from "../lib/merchant-auth.js";
 import { ensurePriceListsSchema } from "../lib/ensure-schema.js";
-import { serializePriceList } from "../lib/price-list.js";
+import {
+  purgeOrphanPriceListItems,
+  serializePriceList,
+} from "../lib/price-list.js";
 
 const router = Router();
 
@@ -134,10 +137,13 @@ router.get("/price-lists/:id", async (req, res) => {
     if (!(await assertPriceListsReady(res))) return;
     if (!(await assertPriceListsEnabled(shopId, res))) return;
 
+    await purgeOrphanPriceListItems(shopId).catch(() => {});
+
     const row = await prisma.priceList.findFirst({
       where: { id: req.params.id, shopId },
       include: {
         items: {
+          where: { product: { active: true } },
           include: {
             product: {
               select: {

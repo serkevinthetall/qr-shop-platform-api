@@ -50,8 +50,12 @@ export async function loadShopPriceListState(shopId, phone) {
 
   let listedRows = [];
   try {
+    /** Active variants only — soft-deleted / missing SKUs do not gate wholesale. */
     listedRows = await prisma.priceListItem.findMany({
-      where: { priceList: { shopId } },
+      where: {
+        priceList: { shopId },
+        product: { active: true },
+      },
       select: { productId: true },
       distinct: ["productId"],
     });
@@ -79,7 +83,10 @@ export async function loadShopPriceListState(shopId, phone) {
       viewerListId = access?.priceListId || null;
       if (viewerListId) {
         const items = await prisma.priceListItem.findMany({
-          where: { priceListId: viewerListId },
+          where: {
+            priceListId: viewerListId,
+            product: { active: true },
+          },
           select: { productId: true, priceKs: true },
         });
         for (const it of items) {
@@ -109,6 +116,7 @@ export async function loadShopPriceListState(shopId, phone) {
  * - SKU on any list + viewer has list line → that Ks as wholesale
  * - SKU on any list + no list line → retail only (shared B2B / qty unlock blocked)
  * - SKU not on any list → shared priceB2bKs as today
+ * @returns {{ unitKs: number|null, channel: string, byQty: boolean, priceSource: string, priceListId: string|null }}
  */
 export function resolveUnitPriceWithPriceList(
   product,
@@ -116,30 +124,107 @@ export function resolveUnitPriceWithPriceList(
   requestedChannel = "b2c",
   state,
 ) {
+  const withMeta = (resolved, priceSource, priceListId = null) => ({
+    ...resolved,
+    priceSource,
+    priceListId,
+  });
+
   if (!state?.enabled) {
-    return resolveUnitPrice(product, qty, requestedChannel);
+    const resolved = resolveUnitPrice(product, qty, requestedChannel);
+    const source =
+      resolved.channel === "b2b"
+        ? "shared"
+        : resolved.unitKs != null
+          ? "retail"
+          : "none";
+    return withMeta(resolved, source, null);
   }
 
   const onAnyList = state.productIdsOnAnyList.has(product.id);
   if (!onAnyList) {
-    return resolveUnitPrice(product, qty, requestedChannel);
+    const resolved = resolveUnitPrice(product, qty, requestedChannel);
+    const source =
+      resolved.channel === "b2b"
+        ? "shared"
+        : resolved.unitKs != null
+          ? "retail"
+          : "none";
+    return withMeta(resolved, source, null);
   }
 
   const listKs = state.itemsByProductId.get(product.id);
   if (listKs != null && listKs > 0) {
-    return resolveUnitPrice(
+    const resolved = resolveUnitPrice(
       { ...product, priceB2bKs: listKs },
       qty,
       requestedChannel,
     );
+    const source =
+      resolved.channel === "b2b"
+        ? "price_list"
+        : resolved.unitKs != null
+          ? "retail"
+          : "none";
+    return withMeta(resolved, source, state.viewerListId || null);
   }
 
   /** Gated SKU without access: never expose shared wholesale. */
-  return resolveUnitPrice(
+  const resolved = resolveUnitPrice(
     { ...product, priceB2bKs: null, wholesaleMinQty: null },
     qty,
     requestedChannel === "b2b" ? "b2c" : requestedChannel,
   );
+  return withMeta(
+    resolved,
+    resolved.unitKs != null ? "retail" : "none",
+    null,
+  );
+}
+
+/**
+ * Batch load price-list state keyed by shopId (one query set per shop).
+ * @param {string[]} shopIds
+ * @param {string|null} phone
+ * @returns {Promise<Map<string, ShopPriceListState>>}
+ */
+export async function loadPriceListStatesByShopIds(shopIds, phone) {
+  /** @type {Map<string, ShopPriceListState>} */
+  const map = new Map();
+  const unique = [...new Set((shopIds || []).filter(Boolean))];
+  await Promise.all(
+    unique.map(async (id) => {
+      map.set(id, await loadShopPriceListState(id, phone));
+    }),
+  );
+  return map;
+}
+
+/**
+ * Drop list lines for inactive / missing products in a shop (or one SKU).
+ */
+export async function purgeOrphanPriceListItems(shopId, productId = null) {
+  if (!shopId) return 0;
+  await ensurePriceListsSchema().catch(() => {});
+  try {
+    const result = await prisma.priceListItem.deleteMany({
+      where: {
+        priceList: { shopId },
+        ...(productId
+          ? { productId }
+          : {
+              product: { active: false },
+            }),
+      },
+    });
+    return result.count || 0;
+  } catch (err) {
+    console.warn(
+      "price-list: purge orphans",
+      String(err?.message || err).slice(0, 160),
+    );
+    return 0;
+  }
 }
 
 /**

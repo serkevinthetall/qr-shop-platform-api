@@ -15,6 +15,7 @@ import {
   sellWhenOutOfStockOf,
   stockAllowsOrder,
 } from "./merchant-product.js";
+import { wholesaleDisplayForProduct } from "./price-list.js";
 
 function parseProductAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -33,20 +34,37 @@ function parseProductAttributes(p) {
 
 export { payableQty, readPromotionFromAttributes };
 
-export function toMallProduct(p) {
+/**
+ * @param {object} p Prisma product (+ shop.features)
+ * @param {import("./price-list.js").ShopPriceListState|null} [priceListState]
+ */
+export function toMallProduct(p, priceListState = null) {
   const priced = mallPricesForProduct(p, p.shop?.features);
   const channels = publicShopChannels(p.shop?.features);
-  const priceKs = priced.priceB2cKs ?? priced.priceB2bKs ?? p.priceKs;
-  const listingMode = priced.listingMode || channels.listingMode;
+  const ws = wholesaleDisplayForProduct(
+    { id: p.id, priceB2bKs: priced.priceB2bKs ?? p.priceB2bKs },
+    priceListState,
+  );
+  const priceB2cKs = priced.priceB2cKs ?? null;
+  const priceB2bKs = ws.priceB2bKs;
+  const priceKs = priceB2cKs ?? priceB2bKs ?? p.priceKs;
+  const listingMode =
+    priceB2cKs != null && priceB2bKs != null
+      ? "both"
+      : priceB2bKs != null && priceB2cKs == null
+        ? "b2b"
+        : priceB2cKs != null
+          ? "b2c"
+          : priced.listingMode || channels.listingMode;
   const showBoth =
-    priced.priceB2cKs != null &&
-    priced.priceB2bKs != null &&
-    Number(priced.priceB2cKs) > 0 &&
-    Number(priced.priceB2bKs) > 0;
+    priceB2cKs != null &&
+    priceB2bKs != null &&
+    Number(priceB2cKs) > 0 &&
+    Number(priceB2bKs) > 0;
   const attributes = parseProductAttributes(p);
   const priceB2bNum =
-    priced.priceB2bKs != null && Number(priced.priceB2bKs) > 0
-      ? Math.floor(Number(priced.priceB2bKs))
+    priceB2bKs != null && Number(priceB2bKs) > 0
+      ? Math.floor(Number(priceB2bKs))
       : null;
   const compareCandidates = [
     Number(p.compareAtB2bKs),
@@ -72,10 +90,13 @@ export function toMallProduct(p) {
     shopName: p.shop?.name ?? "",
     shopSlug: p.shop?.slug ?? undefined,
     name: p.name,
-    priceB2cKs: priced.priceB2cKs ?? null,
-    priceB2bKs: priced.priceB2bKs ?? null,
+    priceB2cKs,
+    priceB2bKs,
+    wholesaleUnavailable: ws.wholesaleUnavailable,
+    wholesalePriceSource: ws.priceSource,
+    onPriceList: ws.onPriceList,
     wholesaleMinQty:
-      priced.priceB2bKs != null &&
+      priceB2bKs != null &&
       p.wholesaleMinQty != null &&
       Number(p.wholesaleMinQty) > 0
         ? Math.floor(Number(p.wholesaleMinQty))
@@ -117,9 +138,10 @@ export function toMallProduct(p) {
       (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
       stockAllowsOrder(p),
     channels: {
-      b2cEnabled: channels.b2cEnabled || showBoth,
-      b2bEnabled: channels.b2bEnabled || showBoth,
-      showBoth: (channels.b2cEnabled && channels.b2bEnabled) || showBoth,
+      b2cEnabled: channels.b2cEnabled || showBoth || priceB2cKs != null,
+      b2bEnabled:
+        channels.b2bEnabled || showBoth || priceB2bKs != null || ws.wholesaleUnavailable,
+      showBoth: showBoth || (priceB2cKs != null && ws.wholesaleUnavailable),
     },
     displayOnly: Boolean(priced.displayOnly),
     updatedAt: p.updatedAt?.toISOString?.() ?? p.updatedAt,

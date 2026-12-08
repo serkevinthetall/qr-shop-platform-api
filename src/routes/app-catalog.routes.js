@@ -43,6 +43,7 @@ async function countBuyerProductsSafe(where) {
 import { optionalAuth } from "../middlewares/auth.middleware.js";
 import { normalizePhone } from "../lib/phone.js";
 import { isRegisteredBuyer } from "../lib/shop-customers.js";
+import { loadPriceListStatesByShopIds } from "../lib/price-list.js";
 
 const router = Router();
 
@@ -57,11 +58,10 @@ const appShopGate = {
   ],
 };
 
-/** Shops where this registered App user may see wholesale. */
-async function wholesaleShopIdsForReq(req) {
-  const ids = new Set();
+/** Registered App buyer phone (for wholesale + price lists). */
+async function viewerPhoneForApp(req) {
   const sub = req.user?.sub;
-  if (!sub) return ids;
+  if (!sub) return null;
   const user = await prisma.user.findUnique({
     where: { id: sub },
     select: {
@@ -71,8 +71,14 @@ async function wholesaleShopIdsForReq(req) {
       passwordLoginEnabled: true,
     },
   });
-  if (!isRegisteredBuyer(user)) return ids;
-  const phone = normalizePhone(user.phone);
+  if (!isRegisteredBuyer(user)) return null;
+  return normalizePhone(user.phone) || null;
+}
+
+/** Shops where this registered App user may see shared wholesale. */
+async function wholesaleShopIdsForReq(req) {
+  const ids = new Set();
+  const phone = await viewerPhoneForApp(req);
   if (!phone) return ids;
   const rows = await prisma.guestPhoneAccess.findMany({
     where: { phone, b2bAllowed: true },
@@ -214,8 +220,10 @@ router.get("/", async (req, res) => {
       ],
     };
 
-    const wholesaleShopIds = await wholesaleShopIdsForReq(req);
-    const viewer = { wholesaleShopIds };
+    const [wholesaleShopIds, phone] = await Promise.all([
+      wholesaleShopIdsForReq(req),
+      viewerPhoneForApp(req),
+    ]);
 
     /** Fetch a bit more than one page so retail-null (B2B-only) rows can be dropped. */
     const fetchTake = Math.min(500, limit + 24);
@@ -229,8 +237,18 @@ router.get("/", async (req, res) => {
       }),
     ]);
 
+    const priceListByShop = await loadPriceListStatesByShopIds(
+      products.map((p) => p.shopId),
+      phone,
+    );
+
     const mapped = products
-      .map((p) => toAppCatalogProduct(p, viewer))
+      .map((p) =>
+        toAppCatalogProduct(p, {
+          wholesaleShopIds,
+          priceListState: priceListByShop.get(p.shopId) || null,
+        }),
+      )
       .filter(Boolean)
       .slice(0, limit);
 
@@ -274,8 +292,18 @@ router.get("/:id", async (req, res) => {
     });
     if (!product) return fail(res, 404, "Product not found");
 
-    const wholesaleShopIds = await wholesaleShopIdsForReq(req);
-    const row = toAppCatalogProduct(product, { wholesaleShopIds });
+    const [wholesaleShopIds, phone] = await Promise.all([
+      wholesaleShopIdsForReq(req),
+      viewerPhoneForApp(req),
+    ]);
+    const priceListByShop = await loadPriceListStatesByShopIds(
+      [product.shopId],
+      phone,
+    );
+    const row = toAppCatalogProduct(product, {
+      wholesaleShopIds,
+      priceListState: priceListByShop.get(product.shopId) || null,
+    });
     if (!row) {
       return fail(res, 404, "Product not available on app (no price)");
     }

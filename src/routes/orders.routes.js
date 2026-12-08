@@ -26,6 +26,7 @@ import {
   sellWhenOutOfStockOf,
 } from "../lib/merchant-product.js";
 import {
+  ensureOrderLinePriceMetaColumns,
   ensureOrderMerchantLastReadColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
@@ -130,6 +131,8 @@ const lineSchema = z.object({
   qty: z.number().int().positive(),
   /** Optional — server prices from Product when productId set */
   unitKs: z.number().int().nonnegative().optional(),
+  /** Per-line channel; falls back to package `channel` when omitted. */
+  channel: z.enum(["b2c", "b2b"]).optional(),
 });
 
 const placeSchema = z.object({
@@ -221,10 +224,17 @@ async function resolveLines(
   } catch {
     /* logged in ensure-schema */
   }
+  try {
+    await ensureOrderLinePriceMetaColumns();
+  } catch {
+    /* logged in ensure-schema */
+  }
   const priceListState = await loadShopPriceListState(shopId, phone);
   const priced = [];
   for (const line of rawLines) {
     const qty = line.qty;
+    const lineChannel =
+      line.channel === "b2b" || line.channel === "b2c" ? line.channel : channel;
     if (line.productId) {
       const product = await prisma.product.findFirst({
         where: {
@@ -259,7 +269,7 @@ async function resolveLines(
       const resolved = resolveUnitPriceWithPriceList(
         product,
         qty,
-        channel,
+        lineChannel,
         priceListState,
       );
       if (resolved.unitKs == null) {
@@ -275,7 +285,7 @@ async function resolveLines(
        * resolver forced retail; reject spoofed wholesale checkout.
        */
       if (
-        channel === "b2b" &&
+        lineChannel === "b2b" &&
         priceListState.enabled &&
         priceListState.productIdsOnAnyList.has(product.id) &&
         !priceListState.itemsByProductId.has(product.id)
@@ -307,6 +317,8 @@ async function resolveLines(
         lineTotalKs: resolved.unitKs * payQty,
         channel: resolved.channel,
         byQty: Boolean(resolved.byQty),
+        priceSource: resolved.priceSource || "none",
+        priceListId: resolved.priceListId || null,
       });
     } else {
       if (line.unitKs == null || !line.productName) {
@@ -323,8 +335,10 @@ async function resolveLines(
         qty,
         unitKs: line.unitKs,
         lineTotalKs: line.unitKs * qty,
-        channel: channel === "b2b" ? "b2b" : "b2c",
+        channel: lineChannel === "b2b" ? "b2b" : "b2c",
         byQty: false,
+        priceSource: "none",
+        priceListId: null,
       });
     }
   }
@@ -634,6 +648,9 @@ async function createOrderPayload(
             qty: l.qty,
             unitKs: l.unitKs,
             lineTotalKs: l.lineTotalKs,
+            lineChannel: l.channel === "b2b" ? "b2b" : "b2c",
+            priceSource: l.priceSource || null,
+            priceListId: l.priceListId || null,
           })),
         },
       },
@@ -926,6 +943,9 @@ function publicTrackOrder(order) {
       qty: l.qty,
       unitKs: l.unitKs,
       lineTotalKs: l.lineTotalKs,
+      channel: l.lineChannel || null,
+      priceSource: l.priceSource || null,
+      priceListId: l.priceListId || null,
     })),
     itemCount,
     productName,
