@@ -214,6 +214,7 @@ app.get("/api", (_req, res) => {
       "POST /api/merchant/notifications/test-push",
       "GET  /api/merchant/guest-phones",
       "GET  /api/merchant/customers",
+      "GET  /api/merchant/customers/:phone/orders",
       "POST /api/merchant/customers",
       "POST /api/merchant/guest-qr",
       "GET  /api/admin/customers",

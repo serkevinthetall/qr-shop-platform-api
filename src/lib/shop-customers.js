@@ -50,6 +50,29 @@ function touchDates(row, iso) {
   }
 }
 
+/** Access / signup timestamps must not pretend to be an order date. */
+function touchFirstSeen(row, iso) {
+  if (!iso) return;
+  const t = new Date(iso).getTime();
+  if (!row.firstSeenAt || t < new Date(row.firstSeenAt).getTime()) {
+    row.firstSeenAt = iso;
+  }
+}
+
+/** Match 09… / 959… variants to the same buyer phone. */
+export function phoneLookupKeys(raw) {
+  const n = normalizePhone(raw);
+  const digits = n.replace(/\D/g, "");
+  const keys = new Set([n, digits].filter(Boolean));
+  if (digits.startsWith("95") && digits.length >= 11) {
+    keys.add(`0${digits.slice(2)}`);
+  }
+  if (digits.startsWith("0") && digits.length >= 10) {
+    keys.add(`95${digits.slice(1)}`);
+  }
+  return [...keys];
+}
+
 /**
  * Aggregate customers for one shop (or all shops when shopId is null).
  * @param {{ shopId?: string|null, type?: string, from?: Date|null, to?: Date|null }} opts
@@ -124,20 +147,6 @@ export async function listCustomers(opts = {}) {
   const buyerIds = [
     ...new Set(orders.map((o) => o.buyerId).filter(Boolean)),
   ];
-
-  /** Match 09… / 959… variants to the same buyer. */
-  function phoneLookupKeys(raw) {
-    const n = normalizePhone(raw);
-    const digits = n.replace(/\D/g, "");
-    const keys = new Set([n, digits].filter(Boolean));
-    if (digits.startsWith("95") && digits.length >= 11) {
-      keys.add(`0${digits.slice(2)}`);
-    }
-    if (digits.startsWith("0") && digits.length >= 10) {
-      keys.add(`95${digits.slice(1)}`);
-    }
-    return [...keys];
-  }
 
   const buyersByPhone = new Map();
   const buyersById = new Map();
@@ -235,7 +244,7 @@ export async function listCustomers(opts = {}) {
         source: "added",
       });
       map.set(key, row);
-      touchDates(row, a.createdAt?.toISOString?.() || a.createdAt);
+      touchFirstSeen(row, a.createdAt?.toISOString?.() || a.createdAt);
     }
     row.wholesaleAllowed = Boolean(a.b2bAllowed);
     row.priceListId = a.priceListId || null;
@@ -250,7 +259,7 @@ export async function listCustomers(opts = {}) {
     } else {
       row.type = "registered";
     }
-    touchDates(row, a.updatedAt?.toISOString?.() || a.updatedAt);
+    touchFirstSeen(row, a.updatedAt?.toISOString?.() || a.updatedAt);
   }
 
   let list = [...map.values()];
@@ -366,6 +375,47 @@ export async function listCustomers(opts = {}) {
   });
 
   return list;
+}
+
+/**
+ * Order history for one shop customer (by phone).
+ * @returns {Promise<Array<{
+ *   id: string,
+ *   code: string|null,
+ *   totalKs: number,
+ *   stage: string,
+ *   createdAt: string,
+ * }>>}
+ */
+export async function listCustomerOrders(shopId, phone, { take = 80 } = {}) {
+  const normalized = normalizePhone(phone);
+  if (!shopId || !normalized) return [];
+  const variants = phoneLookupKeys(normalized);
+  if (!variants.length) return [];
+
+  const orders = await prisma.order.findMany({
+    where: {
+      shopId,
+      buyerPhone: { in: variants },
+    },
+    select: {
+      id: true,
+      code: true,
+      totalKs: true,
+      stage: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: Math.min(200, Math.max(1, Math.floor(Number(take) || 80))),
+  });
+
+  return orders.map((o) => ({
+    id: o.id,
+    code: o.code || null,
+    totalKs: Math.max(0, Math.floor(Number(o.totalKs) || 0)),
+    stage: o.stage || "request",
+    createdAt: o.createdAt?.toISOString?.() || String(o.createdAt),
+  }));
 }
 
 const registeredBuyerSelect = {

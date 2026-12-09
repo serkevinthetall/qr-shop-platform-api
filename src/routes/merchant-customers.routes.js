@@ -10,6 +10,7 @@ import { normalizePhone } from "../lib/phone.js";
 import {
   findRegisteredBuyerByContact,
   isRegisteredBuyer,
+  listCustomerOrders,
   listCustomers,
 } from "../lib/shop-customers.js";
 
@@ -154,6 +155,19 @@ router.post("/customers", async (req, res) => {
     },
     { created: true },
   );
+});
+
+/** GET /api/merchant/customers/:phone/orders — order history for detail */
+router.get("/customers/:phone/orders", async (req, res) => {
+  const shopId = shopIdOrFail(req, res);
+  if (!shopId) return;
+  try {
+    const rows = await listCustomerOrders(shopId, req.params.phone);
+    return ok(res, rows);
+  } catch (err) {
+    console.error("merchant customer orders", err);
+    return fail(res, 500, "Could not load orders", "db_error");
+  }
 });
 
 const wholesaleSchema = z.object({
