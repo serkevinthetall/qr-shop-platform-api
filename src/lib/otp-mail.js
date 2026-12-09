@@ -49,18 +49,34 @@ function createTransport() {
   });
 }
 
-export async function sendOtpEmail({ to, code, purpose, targetLabel }) {
+/**
+ * Generic platform mail (OTP, welcome, credentials).
+ * @param {{ to?: string, subject: string, text: string, fromName?: string }} opts
+ */
+export async function sendPlatformEmail({ to, subject, text, fromName }) {
   if (!otpMailConfigured()) {
     throw new Error("OTP email is not configured");
   }
   const transport = createTransport();
-  const from =
+  const fromAddr =
     process.env.SMTP_FROM?.trim() ||
     process.env.OTP_GMAIL_USER?.trim() ||
     "noreply@qrshopmyanmar.com";
   const recipient = to || otpRecipientEmail();
-  if (!recipient) throw new Error("No OTP recipient email");
+  if (!recipient) throw new Error("No email recipient");
 
+  const name = fromName || "QR Shop";
+  await transport.sendMail({
+    from: `${name} <${fromAddr}>`,
+    to: recipient,
+    subject,
+    text,
+  });
+
+  return { to: recipient, from: fromAddr };
+}
+
+export async function sendOtpEmail({ to, code, purpose, targetLabel }) {
   const subject = `QR Shop Admin OTP — ${purpose || "verify"}`;
   const text = [
     `Your QR Shop Admin verification code is: ${code}`,
@@ -72,12 +88,10 @@ export async function sendOtpEmail({ to, code, purpose, targetLabel }) {
     .filter(Boolean)
     .join("\n");
 
-  await transport.sendMail({
-    from: `QR Shop Admin <${from}>`,
-    to: recipient,
+  return sendPlatformEmail({
+    to,
     subject,
     text,
+    fromName: "QR Shop Admin",
   });
-
-  return { to: recipient, from };
 }

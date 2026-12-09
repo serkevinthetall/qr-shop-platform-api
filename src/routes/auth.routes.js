@@ -8,6 +8,10 @@ import { requireAuth } from "../middlewares/auth.middleware.js";
 import { issueSession, publicUser } from "../lib/auth-session.js";
 import { normalizeLogin, normalizePhone } from "../lib/phone.js";
 import { formatLocation } from "../lib/township.js";
+import {
+  sendBuyerWelcomeEmail,
+  sendMerchantRegistrationEmails,
+} from "../lib/account-mail.js";
 
 const router = Router();
 
@@ -279,6 +283,7 @@ router.post("/register/buyer", async (req, res) => {
       },
       include: { addresses: true },
     });
+    void sendBuyerWelcomeEmail({ to: user.email, name: user.name });
     return ok(res, issueSession(user, user.addresses), { created: true });
   } catch (err) {
     console.error("register buyer error", err);
@@ -357,6 +362,13 @@ router.post("/register/merchant", async (req, res) => {
         passwordHash,
         shopId: shop.id,
       },
+    });
+
+    void sendMerchantRegistrationEmails({
+      to: email,
+      ownerName: user.name,
+      shopName: shop.name,
+      phone,
     });
 
     // Do not issue a long-lived session that implies they know a password.

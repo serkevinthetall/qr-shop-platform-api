@@ -26,6 +26,11 @@ JWT_EXPIRES_IN=7d
 CORS_ORIGINS=https://store.qrshopmyanmar.com,https://merchant.qrshopmyanmar.com,https://apanel.qrshopmyanmar.com
 PUBLIC_BASE_URL=https://api.qrshopmyanmar.com
 MARKETPLACE_PUBLIC_ORIGIN=https://store.qrshopmyanmar.com
+MERCHANT_PUBLIC_ORIGIN=https://merchant.qrshopmyanmar.com
+# Account emails (same Gmail as Admin OTP):
+# OTP_GMAIL_USER=…
+# OTP_GMAIL_APP_PASSWORD=…
+# OTP_TO_EMAIL=…   # new-merchant pending alerts
 UPLOAD_DIR=/home/<user>/qrshop-uploads
 UPLOAD_MAX_BYTES=10485760
 NODE_ENV=production

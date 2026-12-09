@@ -784,8 +784,13 @@ router.post("/ads", async (req, res) => {
   const title = String(req.body.title || "").trim();
   const imageUrl = String(req.body.imageUrl || "").trim();
   if (!title || !imageUrl) return fail(res, 400, "title and imageUrl required");
-  const startsAt = parseOptionalDate(req.body.startsAt);
-  const endsAt = parseOptionalDate(req.body.endsAt);
+  /** Missing schedule → null (paused until Go live). Only reject bad date strings. */
+  const startsAt = parseOptionalDate(
+    "startsAt" in req.body ? req.body.startsAt : null,
+  );
+  const endsAt = parseOptionalDate(
+    "endsAt" in req.body ? req.body.endsAt : null,
+  );
   if (startsAt === undefined || endsAt === undefined) {
     return fail(res, 400, "Invalid startsAt or endsAt");
   }
