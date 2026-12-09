@@ -261,11 +261,15 @@ model ShopFeatures {
   deliveryModuleEnabled  Boolean         @default(true)
   memberPointsEnabled    Boolean         @default(false)
   /**
-   * Merchant shop-profile toggle. When On, SKUs on a PriceList gate wholesale:
-   * only customers attached to that list see list prices; others get retail.
-   * SKUs not on any list keep shared priceB2bKs behavior.
+   * Merchant shop-profile toggle. When On, named price lists gate wholesale
+   * for attached customers. See priceListsPublicWholesale for normal buyers.
    */
   priceListsEnabled      Boolean         @default(false)
+  /**
+   * Only applies when priceListsEnabled. When true, normal (non-list) buyers
+   * still see/buy shared product wholesale. List customers keep list prices.
+   */
+  priceListsPublicWholesale Boolean      @default(false)
   /** Source of truth for mall presence + selling */
   listingMode            ShopListingMode @default(b2c)
   /**

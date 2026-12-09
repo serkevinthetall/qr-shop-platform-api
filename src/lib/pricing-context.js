@@ -33,6 +33,9 @@ export async function resolvePricingContext(shopId, phone) {
   }
 
   const priceListsEnabled = Boolean(shop.features?.priceListsEnabled);
+  const priceListsPublicWholesale = Boolean(
+    shop.features?.priceListsPublicWholesale,
+  );
 
   const shopOffersB2c = base.b2cEnabled;
   const shopOffersB2b = base.b2bEnabled;
@@ -45,14 +48,19 @@ export async function resolvePricingContext(shopId, phone) {
   if (normalized) {
     if (priceListsEnabled) {
       /**
-       * Price lists On: ignore legacy b2bAllowed.
-       * Only customers attached to a list get B2B (list SKUs resolved at pricing time).
+       * Price lists On: list customers always get B2B (list SKUs at pricing time).
+       * Normal buyers get B2B only when priceListsPublicWholesale is On.
        */
       if (priceListId) {
         b2bAllowed = true;
         viewerB2c = shopOffersB2c;
         viewerB2b = true;
         activeChannel = "b2b";
+      } else if (priceListsPublicWholesale) {
+        b2bAllowed = true;
+        viewerB2c = shopOffersB2c;
+        viewerB2b = true;
+        activeChannel = shopOffersB2c ? "b2c" : "b2b";
       } else {
         b2bAllowed = false;
         viewerB2c = shopOffersB2c;
@@ -91,6 +99,7 @@ export async function resolvePricingContext(shopId, phone) {
     activeChannel,
     b2bAllowed,
     priceListsEnabled,
+    priceListsPublicWholesale,
     priceListId,
     shopOffersB2c,
     shopOffersB2b,
@@ -150,13 +159,13 @@ export function pricesForContext(product, ctx) {
   };
   if (ctx.b2cEnabled) out.priceB2cKs = product.priceKs;
   /**
-   * Price lists On: do not expose shared shop wholesale here — callers that need
-   * list prices must overlay via wholesaleDisplayForProduct / resolveUnitPriceWithPriceList.
+   * Price lists On + public wholesale Off: hide shared B2B here — list overlay
+   * via wholesaleDisplayForProduct. Public On (or lists Off) may show shared.
    */
   if (
     ctx.b2bEnabled &&
     product.priceB2bKs != null &&
-    !ctx.priceListsEnabled
+    (!ctx.priceListsEnabled || ctx.priceListsPublicWholesale)
   ) {
     out.priceB2bKs = product.priceB2bKs;
   }

@@ -9,6 +9,7 @@ import { ensurePriceListsSchema } from "./ensure-schema.js";
 /**
  * @typedef {{
  *   enabled: boolean,
+ *   publicWholesale: boolean,
  *   viewerListId: string | null,
  *   itemsByProductId: Map<string, number>,
  *   productIdsOnAnyList: Set<string>,
@@ -24,6 +25,7 @@ export async function loadShopPriceListState(shopId, phone) {
 
   const empty = {
     enabled: false,
+    publicWholesale: false,
     viewerListId: null,
     itemsByProductId: new Map(),
     productIdsOnAnyList: new Set(),
@@ -34,7 +36,10 @@ export async function loadShopPriceListState(shopId, phone) {
   try {
     features = await prisma.shopFeatures.findUnique({
       where: { shopId },
-      select: { priceListsEnabled: true },
+      select: {
+        priceListsEnabled: true,
+        priceListsPublicWholesale: true,
+      },
     });
   } catch (err) {
     /** Column missing before ensure — treat as Off. */
@@ -47,6 +52,8 @@ export async function loadShopPriceListState(shopId, phone) {
 
   const enabled = Boolean(features?.priceListsEnabled);
   if (!enabled) return empty;
+
+  const publicWholesale = Boolean(features?.priceListsPublicWholesale);
 
   let listedRows = [];
   try {
@@ -104,6 +111,7 @@ export async function loadShopPriceListState(shopId, phone) {
 
   return {
     enabled: true,
+    publicWholesale,
     viewerListId,
     itemsByProductId,
     productIdsOnAnyList,
@@ -113,9 +121,10 @@ export async function loadShopPriceListState(shopId, phone) {
 /**
  * Unit price with price-list gating.
  * - Feature Off → same as resolveUnitPrice (shared wholesale as today)
- * - Feature On → shared shop wholesale never sells
- *   - Viewer has a list line for this SKU → that Ks as wholesale
- *   - Otherwise → retail only (normal buyers + SKUs not on their list)
+ * - Feature On + SKU on viewer's list → list wholesale
+ * - Feature On + list customer, SKU not on list → retail only
+ * - Feature On + normal buyer + publicWholesale On → shared wholesale
+ * - Feature On + normal buyer + publicWholesale Off → retail only
  * @returns {{ unitKs: number|null, channel: string, byQty: boolean, priceSource: string, priceListId: string|null }}
  */
 export function resolveUnitPriceWithPriceList(
@@ -157,7 +166,20 @@ export function resolveUnitPriceWithPriceList(
     return withMeta(resolved, source, state.viewerListId || null);
   }
 
-  /** Price lists On: no shared B2B — retail only unless this SKU is on the viewer's list. */
+  const hasViewerList = Boolean(state.viewerListId);
+  /** Normal buyers may still use shared wholesale when the public toggle is On. */
+  if (!hasViewerList && state.publicWholesale) {
+    const resolved = resolveUnitPrice(product, qty, requestedChannel);
+    const source =
+      resolved.channel === "b2b"
+        ? "shared"
+        : resolved.unitKs != null
+          ? "retail"
+          : "none";
+    return withMeta(resolved, source, null);
+  }
+
+  /** List customer missing a line, or public wholesale Off — retail only. */
   const resolved = resolveUnitPrice(
     { ...product, priceB2bKs: null, wholesaleMinQty: null },
     qty,
@@ -218,7 +240,8 @@ export async function purgeOrphanPriceListItems(shopId, productId = null) {
 /**
  * Catalog/UI helper: what wholesale to show for this product + viewer.
  * When Price lists On:
- * - Normal buyer (no list) → hide wholesale entirely (no toggle / strip)
+ * - Normal buyer + publicWholesale Off → hide wholesale
+ * - Normal buyer + publicWholesale On → shared shop wholesale
  * - List customer + SKU on their list → list wholesale
  * - List customer + SKU not on their list → wholesaleUnavailable
  * @returns {{
@@ -246,8 +269,15 @@ export function wholesaleDisplayForProduct(product, state) {
   const onPriceList = state.productIdsOnAnyList.has(product.id);
   const hasViewerList = Boolean(state.viewerListId);
 
-  /** Normal customers: no wholesale UI at all while Price lists is On. */
   if (!hasViewerList) {
+    if (state.publicWholesale) {
+      return {
+        priceB2bKs: shared,
+        wholesaleUnavailable: false,
+        priceSource: shared != null ? "shared" : "none",
+        onPriceList,
+      };
+    }
     return {
       priceB2bKs: null,
       wholesaleUnavailable: false,

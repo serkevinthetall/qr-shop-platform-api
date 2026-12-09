@@ -610,7 +610,8 @@ export async function ensureAttributesJsonLongText() {
 
 /**
  * Shop price lists (Hostinger may lack prisma db push).
- * ShopFeatures.priceListsEnabled + PriceList + PriceListItem + GuestPhoneAccess.priceListId
+ * ShopFeatures.priceListsEnabled + priceListsPublicWholesale
+ * + PriceList + PriceListItem + GuestPhoneAccess.priceListId
  */
 export async function ensurePriceListsSchema() {
   if (priceListsReady) return;
@@ -625,6 +626,21 @@ export async function ensurePriceListsSchema() {
       if (!isDupColumn(err)) {
         console.warn(
           "ensure-schema: priceListsEnabled",
+          String(err?.message || err).slice(0, 240),
+        );
+      }
+    }
+
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`ShopFeatures\`
+        ADD COLUMN \`priceListsPublicWholesale\` BOOLEAN NOT NULL DEFAULT false
+      `);
+      console.log("ensure-schema: added ShopFeatures.priceListsPublicWholesale");
+    } catch (err) {
+      if (!isDupColumn(err)) {
+        console.warn(
+          "ensure-schema: priceListsPublicWholesale",
           String(err?.message || err).slice(0, 240),
         );
       }

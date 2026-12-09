@@ -278,6 +278,9 @@ router.get("/:id/products", async (req, res) => {
         portfolioOnly: ch.portfolioOnly,
         canOrder: ch.canOrder,
         priceListsEnabled: Boolean(shop.features?.priceListsEnabled),
+        priceListsPublicWholesale: Boolean(
+          shop.features?.priceListsPublicWholesale,
+        ),
         channels: {
           b2cEnabled: ch.b2cEnabled,
           b2bEnabled: ch.b2bEnabled,
@@ -456,7 +459,10 @@ const ADMIN_MODULE_KEYS = [
 ];
 
 /** Shop-profile toggles — merchant (owner) or admin may set. */
-const MERCHANT_FEATURE_KEYS = ["priceListsEnabled"];
+const MERCHANT_FEATURE_KEYS = [
+  "priceListsEnabled",
+  "priceListsPublicWholesale",
+];
 
 /** PATCH /api/shops/:id/features — Admin toggles modules; merchant listingMode + price lists */
 router.patch(
@@ -507,6 +513,7 @@ router.patch(
       ...features,
       ...publicShopChannels(features),
       priceListsEnabled: Boolean(features.priceListsEnabled),
+      priceListsPublicWholesale: Boolean(features.priceListsPublicWholesale),
     });
   },
 );

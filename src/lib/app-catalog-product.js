@@ -95,7 +95,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
   let allowWs = false;
 
   if (viewer.priceListState?.enabled) {
-    /** Price lists On: only list lines; never shared B2B / b2bAllowed. */
+    /** Price lists On: list lines, or shared when publicWholesale for normal buyers. */
     wholesaleUnavailable = ws.wholesaleUnavailable;
     wholesale = ws.priceB2bKs;
     allowWs = wholesale != null && wholesale > 0;

@@ -196,14 +196,17 @@ async function assertChannelAllowed(
      * Qty unlock / legacy b2bAllowed must not bypass this.
      */
     if (ctx.priceListsEnabled) {
-      if (!ctx.priceListId) {
-        return {
-          ok: false,
-          message: "Wholesale is only for price-list customers",
-          code: "wholesale_unavailable",
-        };
+      if (ctx.priceListId) {
+        return { ok: true, ctx };
       }
-      return { ok: true, ctx };
+      if (ctx.priceListsPublicWholesale) {
+        return { ok: true, ctx };
+      }
+      return {
+        ok: false,
+        message: "Wholesale is only for price-list customers",
+        code: "wholesale_unavailable",
+      };
     }
     /** Qty ≥ wholesaleMinQty unlocks wholesale without shop B2B listing / phone gate. */
     if (allowQtyWholesale) {
@@ -291,14 +294,16 @@ async function resolveLines(
         };
       }
       /**
-       * Price lists On: client may only pay B2B from their list line.
-       * Reject spoofed wholesale (no list / SKU not on list / resolver forced retail).
+       * Price lists On: B2B must come from a list line, or shared when
+       * priceListsPublicWholesale is On for normal (non-list) buyers.
        */
       if (lineChannel === "b2b" && priceListState.enabled) {
-        if (
-          resolved.channel !== "b2b" ||
-          resolved.priceSource !== "price_list"
-        ) {
+        const okList = resolved.priceSource === "price_list";
+        const okShared =
+          priceListState.publicWholesale &&
+          !priceListState.viewerListId &&
+          resolved.priceSource === "shared";
+        if (resolved.channel !== "b2b" || (!okList && !okShared)) {
           return {
             error: {
               status: 403,
