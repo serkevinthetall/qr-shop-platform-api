@@ -31,7 +31,7 @@ Orders stay on `/api/orders` (shop-scoped for merchant/staff). Modules toggles r
 
 - **Toggle:** `ShopFeatures.priceListsEnabled` (merchant shop profile; default Off).
 - **Data:** `PriceList` + `PriceListItem` (per Product/variant `priceKs`) · `GuestPhoneAccess.priceListId`.
-- **Resolver:** `src/lib/price-list.js` — list SKUs gate wholesale; attached customers get list Ks; non-list SKUs keep shared `priceB2bKs`. Live product promotions with `channels.wholesale` apply %/Ks off on **list** base prices at display + checkout (`applyWholesalePromoToListBase`); shared wholesale stays Merchant-baked. Orders use this on place; `GET /api/shops/:id/products?phone=` returns `wholesaleUnavailable` / list prices (+ compare-at when promo cuts list).
+- **Resolver:** `src/lib/price-list.js` — list SKUs gate wholesale; attached customers get list Ks; non-list SKUs keep shared `priceB2bKs` when `priceListsPublicWholesale` On. When that flag is Off (Merchant “Invisible” On), normal buyers get `wholesaleUnavailable` (WS box still shown; no WS pay path). Live product promotions with `channels.wholesale` apply %/Ks off on **list** base prices at display + checkout (`applyWholesalePromoToListBase`); shared wholesale stays Merchant-baked. Orders use this on place; `GET /api/shops/:id/products?phone=` returns `wholesaleUnavailable` / list prices (+ compare-at when promo cuts list).
 - **Ensure:** `ensurePriceListsSchema()` in `ensure-schema.js` (Hostinger-safe).
 | Messages / enquiries | `GET /api/merchant/enquiries`, `PATCH …/:id` |
 | Guides | `GET /api/merchant/guides` |

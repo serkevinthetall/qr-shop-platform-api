@@ -125,7 +125,8 @@ export async function loadShopPriceListState(shopId, phone) {
  * - Feature On + SKU on viewer's list → list wholesale
  * - Feature On + list customer, SKU not on list → retail only
  * - Feature On + normal buyer + publicWholesale On → shared wholesale
- * - Feature On + normal buyer + publicWholesale Off → retail only
+ * - Feature On + normal buyer + publicWholesale Off → retail only (pay);
+ *   catalog still flags wholesaleUnavailable so the WS box shows “unavailable”
  * @returns {{ unitKs: number|null, channel: string, byQty: boolean, priceSource: string, priceListId: string|null }}
  */
 export function resolveUnitPriceWithPriceList(
@@ -243,7 +244,8 @@ export async function purgeOrphanPriceListItems(shopId, productId = null) {
 /**
  * Catalog/UI helper: what wholesale to show for this product + viewer.
  * When Price lists On:
- * - Normal buyer + publicWholesale Off → hide wholesale
+ * - Normal buyer + publicWholesale Off → no WS price; wholesaleUnavailable
+ *   (same box as list customer missing a line — do not hide the column)
  * - Normal buyer + publicWholesale On → shared shop wholesale
  * - List customer + SKU on their list → list wholesale
  * - List customer + SKU not on their list → wholesaleUnavailable
@@ -284,10 +286,17 @@ export function wholesaleDisplayForProduct(product, state) {
         onPriceList,
       };
     }
+    /**
+     * Invisible On: still show the wholesale column as unavailable
+     * (same UX as a list customer without this SKU on their list).
+     * Only when the SKU has shared WS or sits on any list — avoid a
+     * empty “unavailable” column on pure retail SKUs.
+     */
+    const showUnavailableBox = shared != null || onPriceList;
     return {
       priceB2bKs: null,
       compareAtB2bKs: null,
-      wholesaleUnavailable: false,
+      wholesaleUnavailable: showUnavailableBox,
       priceSource: "none",
       onPriceList,
     };
