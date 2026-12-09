@@ -191,12 +191,22 @@ async function assertChannelAllowed(
     return { ok: false, message: "B2C is not open for this shop" };
   }
   if (channel === "b2b") {
-    /** Qty ≥ wholesaleMinQty unlocks wholesale without shop B2B listing / phone gate. */
-    if (allowQtyWholesale) {
+    /**
+     * Price lists On: wholesale only for attached list customers (list SKUs).
+     * Qty unlock / legacy b2bAllowed must not bypass this.
+     */
+    if (ctx.priceListsEnabled) {
+      if (!ctx.priceListId) {
+        return {
+          ok: false,
+          message: "Wholesale is only for price-list customers",
+          code: "wholesale_unavailable",
+        };
+      }
       return { ok: true, ctx };
     }
-    /** Price-list customer may pay list wholesale even if shop listingMode is retail-primary. */
-    if (ctx.priceListsEnabled && ctx.priceListId) {
+    /** Qty ≥ wholesaleMinQty unlocks wholesale without shop B2B listing / phone gate. */
+    if (allowQtyWholesale) {
       return { ok: true, ctx };
     }
     if (!ctx.shopOffersB2b) {
@@ -281,22 +291,22 @@ async function resolveLines(
         };
       }
       /**
-       * Client asked for B2B on a price-list–gated SKU without access →
-       * resolver forced retail; reject spoofed wholesale checkout.
+       * Price lists On: client may only pay B2B from their list line.
+       * Reject spoofed wholesale (no list / SKU not on list / resolver forced retail).
        */
-      if (
-        lineChannel === "b2b" &&
-        priceListState.enabled &&
-        priceListState.productIdsOnAnyList.has(product.id) &&
-        !priceListState.itemsByProductId.has(product.id)
-      ) {
-        return {
-          error: {
-            status: 403,
-            message: `Wholesale is unavailable for ${product.name} on your account`,
-            code: "wholesale_unavailable",
-          },
-        };
+      if (lineChannel === "b2b" && priceListState.enabled) {
+        if (
+          resolved.channel !== "b2b" ||
+          resolved.priceSource !== "price_list"
+        ) {
+          return {
+            error: {
+              status: 403,
+              message: `Wholesale is unavailable for ${product.name} on your account`,
+              code: "wholesale_unavailable",
+            },
+          };
+        }
       }
       let attrs = {};
       if (typeof product.attributesJson === "string") {

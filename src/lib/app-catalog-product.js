@@ -3,7 +3,8 @@
  * Default: retail only.
  * When viewer has shop wholesale access: list_price uses B2B when set.
  * Qty-gated wholesale still returns retail + WS so the app can switch unit price.
- * Price lists (when On): list SKUs use list Ks or wholesaleUnavailable.
+ * Price lists (when On): only list-attached buyers get wholesale, and only for
+ * SKUs on their list; shared B2B / b2bAllowed is ignored.
  */
 import { mallPricesForProduct } from "./pricing-context.js";
 import { publicShopChannels } from "./shop-channels.js";
@@ -93,7 +94,12 @@ export function toAppCatalogProduct(p, viewer = {}) {
   let wholesaleUnavailable = false;
   let allowWs = false;
 
-  if (ws.onPriceList) {
+  if (viewer.priceListState?.enabled) {
+    /** Price lists On: only list lines; never shared B2B / b2bAllowed. */
+    wholesaleUnavailable = ws.wholesaleUnavailable;
+    wholesale = ws.priceB2bKs;
+    allowWs = wholesale != null && wholesale > 0;
+  } else if (ws.onPriceList) {
     wholesaleUnavailable = ws.wholesaleUnavailable;
     wholesale = ws.priceB2bKs;
     allowWs = wholesale != null && wholesale > 0;

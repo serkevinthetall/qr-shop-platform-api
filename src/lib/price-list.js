@@ -112,10 +112,10 @@ export async function loadShopPriceListState(shopId, phone) {
 
 /**
  * Unit price with price-list gating.
- * - Feature Off → same as resolveUnitPrice
- * - SKU on any list + viewer has list line → that Ks as wholesale
- * - SKU on any list + no list line → retail only (shared B2B / qty unlock blocked)
- * - SKU not on any list → shared priceB2bKs as today
+ * - Feature Off → same as resolveUnitPrice (shared wholesale as today)
+ * - Feature On → shared shop wholesale never sells
+ *   - Viewer has a list line for this SKU → that Ks as wholesale
+ *   - Otherwise → retail only (normal buyers + SKUs not on their list)
  * @returns {{ unitKs: number|null, channel: string, byQty: boolean, priceSource: string, priceListId: string|null }}
  */
 export function resolveUnitPriceWithPriceList(
@@ -131,18 +131,6 @@ export function resolveUnitPriceWithPriceList(
   });
 
   if (!state?.enabled) {
-    const resolved = resolveUnitPrice(product, qty, requestedChannel);
-    const source =
-      resolved.channel === "b2b"
-        ? "shared"
-        : resolved.unitKs != null
-          ? "retail"
-          : "none";
-    return withMeta(resolved, source, null);
-  }
-
-  const onAnyList = state.productIdsOnAnyList.has(product.id);
-  if (!onAnyList) {
     const resolved = resolveUnitPrice(product, qty, requestedChannel);
     const source =
       resolved.channel === "b2b"
@@ -169,7 +157,7 @@ export function resolveUnitPriceWithPriceList(
     return withMeta(resolved, source, state.viewerListId || null);
   }
 
-  /** Gated SKU without access: never expose shared wholesale. */
+  /** Price lists On: no shared B2B — retail only unless this SKU is on the viewer's list. */
   const resolved = resolveUnitPrice(
     { ...product, priceB2bKs: null, wholesaleMinQty: null },
     qty,
@@ -229,6 +217,10 @@ export async function purgeOrphanPriceListItems(shopId, productId = null) {
 
 /**
  * Catalog/UI helper: what wholesale to show for this product + viewer.
+ * When Price lists On:
+ * - Normal buyer (no list) → hide wholesale entirely (no toggle / strip)
+ * - List customer + SKU on their list → list wholesale
+ * - List customer + SKU not on their list → wholesaleUnavailable
  * @returns {{
  *   priceB2bKs: number | null,
  *   wholesaleUnavailable: boolean,
@@ -252,12 +244,15 @@ export function wholesaleDisplayForProduct(product, state) {
   }
 
   const onPriceList = state.productIdsOnAnyList.has(product.id);
-  if (!onPriceList) {
+  const hasViewerList = Boolean(state.viewerListId);
+
+  /** Normal customers: no wholesale UI at all while Price lists is On. */
+  if (!hasViewerList) {
     return {
-      priceB2bKs: shared,
+      priceB2bKs: null,
       wholesaleUnavailable: false,
-      priceSource: shared != null ? "shared" : "none",
-      onPriceList: false,
+      priceSource: "none",
+      onPriceList,
     };
   }
 
@@ -271,11 +266,12 @@ export function wholesaleDisplayForProduct(product, state) {
     };
   }
 
+  /** List customer, but this SKU has no line on their list. */
   return {
     priceB2bKs: null,
     wholesaleUnavailable: true,
     priceSource: "none",
-    onPriceList: true,
+    onPriceList,
   };
 }
 

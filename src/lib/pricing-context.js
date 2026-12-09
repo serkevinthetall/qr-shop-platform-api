@@ -33,10 +33,6 @@ export async function resolvePricingContext(shopId, phone) {
   }
 
   const priceListsEnabled = Boolean(shop.features?.priceListsEnabled);
-  /** With price lists On, a list attachment also unlocks B2B channel for list SKUs. */
-  if (priceListsEnabled && priceListId) {
-    b2bAllowed = true;
-  }
 
   const shopOffersB2c = base.b2cEnabled;
   const shopOffersB2b = base.b2bEnabled;
@@ -47,18 +43,29 @@ export async function resolvePricingContext(shopId, phone) {
   let activeChannel = "b2c";
 
   if (normalized) {
-    // Wholesale-only shop → every phone pays B2B
-    if (shopOffersB2b && !shopOffersB2c) {
+    if (priceListsEnabled) {
+      /**
+       * Price lists On: ignore legacy b2bAllowed.
+       * Only customers attached to a list get B2B (list SKUs resolved at pricing time).
+       */
+      if (priceListId) {
+        b2bAllowed = true;
+        viewerB2c = shopOffersB2c;
+        viewerB2b = true;
+        activeChannel = "b2b";
+      } else {
+        b2bAllowed = false;
+        viewerB2c = shopOffersB2c;
+        viewerB2b = false;
+        activeChannel = shopOffersB2c ? "b2c" : "b2c";
+      }
+    } else if (shopOffersB2b && !shopOffersB2c) {
+      // Wholesale-only shop → every phone pays B2B
       viewerB2c = false;
       viewerB2b = true;
       activeChannel = "b2b";
     } else if (shopOffersB2b && b2bAllowed) {
       // Phone on merchant B2B list → wholesale (retail still returned as fallback for SKUs without WS price)
-      viewerB2c = shopOffersB2c;
-      viewerB2b = true;
-      activeChannel = "b2b";
-    } else if (priceListsEnabled && priceListId) {
-      /** List customer on a retail-primary shop: still allow B2B for list-priced SKUs. */
       viewerB2c = shopOffersB2c;
       viewerB2b = true;
       activeChannel = "b2b";
@@ -142,7 +149,15 @@ export function pricesForContext(product, ctx) {
     canOrder: ctx.canOrder,
   };
   if (ctx.b2cEnabled) out.priceB2cKs = product.priceKs;
-  if (ctx.b2bEnabled && product.priceB2bKs != null) {
+  /**
+   * Price lists On: do not expose shared shop wholesale here — callers that need
+   * list prices must overlay via wholesaleDisplayForProduct / resolveUnitPriceWithPriceList.
+   */
+  if (
+    ctx.b2bEnabled &&
+    product.priceB2bKs != null &&
+    !ctx.priceListsEnabled
+  ) {
     out.priceB2bKs = product.priceB2bKs;
   }
   if (ctx.portfolioOnly) out.displayOnly = true;
