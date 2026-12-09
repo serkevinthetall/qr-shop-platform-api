@@ -498,8 +498,6 @@ router.get("/products", requireGuest, async (req, res) => {
         if (p.priceKs != null && priced.priceB2cKs == null) {
           priced.priceB2cKs = p.priceKs;
         }
-        const ws = wholesaleDisplayForProduct(p, priceListState);
-        priced.priceB2bKs = ws.priceB2bKs;
         let attributes = {};
         if (typeof p.attributesJson === "string") {
           try {
@@ -509,8 +507,14 @@ router.get("/products", requireGuest, async (req, res) => {
             /* ignore */
           }
         }
+        const ws = wholesaleDisplayForProduct(
+          { ...p, attributes },
+          priceListState,
+        );
+        priced.priceB2bKs = ws.priceB2bKs;
         const priceB2bNum = ws.priceB2bKs;
         const compareCandidates = [
+          Number(ws.compareAtB2bKs),
           Number(p.compareAtB2bKs),
           Number(attributes.__compareAtB2bKs),
           Number(attributes.__listWholesaleKs),

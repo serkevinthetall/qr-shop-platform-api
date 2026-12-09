@@ -85,8 +85,14 @@ export function toAppCatalogProduct(p, viewer = {}) {
 
   const retail = appRetailKs(p);
   const sharedWholesale = appWholesaleKs(p);
+  const attributes = parseAttributes(p);
   const ws = wholesaleDisplayForProduct(
-    { id: p.id, priceB2bKs: sharedWholesale },
+    {
+      id: p.id,
+      priceB2bKs: sharedWholesale,
+      attributesJson: p.attributesJson,
+      attributes,
+    },
     viewer.priceListState || null,
   );
 
@@ -137,7 +143,11 @@ export function toAppCatalogProduct(p, viewer = {}) {
       ? Math.floor(Number(p.compareAtKs))
       : undefined;
   const compareAtB2bKs = allowWs
-    ? resolveCompareAtB2bKs(p, wholesale)
+    ? ws.compareAtB2bKs != null &&
+      wholesale != null &&
+      ws.compareAtB2bKs > wholesale
+      ? Math.floor(Number(ws.compareAtB2bKs))
+      : resolveCompareAtB2bKs(p, wholesale)
     : undefined;
 
   const minQty =
@@ -145,7 +155,6 @@ export function toAppCatalogProduct(p, viewer = {}) {
       ? Math.floor(Number(p.wholesaleMinQty))
       : null;
 
-  const attributes = parseAttributes(p);
   const promotion = publicPromotionPayload(attributes);
 
   return {

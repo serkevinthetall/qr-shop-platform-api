@@ -41,8 +41,14 @@ export { payableQty, readPromotionFromAttributes };
 export function toMallProduct(p, priceListState = null) {
   const priced = mallPricesForProduct(p, p.shop?.features);
   const channels = publicShopChannels(p.shop?.features);
+  const attributes = parseProductAttributes(p);
   const ws = wholesaleDisplayForProduct(
-    { id: p.id, priceB2bKs: priced.priceB2bKs ?? p.priceB2bKs },
+    {
+      id: p.id,
+      priceB2bKs: priced.priceB2bKs ?? p.priceB2bKs,
+      attributesJson: p.attributesJson,
+      attributes,
+    },
     priceListState,
   );
   const priceB2cKs = priced.priceB2cKs ?? null;
@@ -61,12 +67,12 @@ export function toMallProduct(p, priceListState = null) {
     priceB2bKs != null &&
     Number(priceB2cKs) > 0 &&
     Number(priceB2bKs) > 0;
-  const attributes = parseProductAttributes(p);
   const priceB2bNum =
     priceB2bKs != null && Number(priceB2bKs) > 0
       ? Math.floor(Number(priceB2bKs))
       : null;
   const compareCandidates = [
+    Number(ws.compareAtB2bKs),
     Number(p.compareAtB2bKs),
     Number(attributes.__compareAtB2bKs),
     Number(attributes.__listWholesaleKs),

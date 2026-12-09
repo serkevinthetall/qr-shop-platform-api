@@ -61,6 +61,114 @@ export function readPromotionFromAttributes(attributes) {
   return parsePromotion(attributes.__promotion);
 }
 
+/** Parse attributesJson / attributes from a product-like object. */
+export function attributesFromProduct(product) {
+  if (!product || typeof product !== "object") return {};
+  if (
+    product.attributes &&
+    typeof product.attributes === "object" &&
+    !Array.isArray(product.attributes)
+  ) {
+    return product.attributes;
+  }
+  if (typeof product.attributesJson === "string") {
+    try {
+      const o = JSON.parse(product.attributesJson || "{}");
+      return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+export function normalizeChannels(raw) {
+  const retail = raw?.retail !== false;
+  const wholesale = raw?.wholesale === true;
+  if (!retail && !wholesale) return { retail: true, wholesale: false };
+  return { retail, wholesale };
+}
+
+function clampPercent(n) {
+  return Math.min(90, Math.max(0, Math.floor(Number(n) || 0)));
+}
+
+function clampAmount(n) {
+  return Math.max(0, Math.floor(Number(n) || 0));
+}
+
+/** Effective % for a channel (0 = none). */
+export function percentForChannel(promo, channel = "retail") {
+  const p = parsePromotion(promo);
+  if (p.kind !== "percent_off") return 0;
+  const ch = normalizeChannels(p.channels);
+  if (channel === "retail" && !ch.retail) return 0;
+  if (channel === "wholesale" && !ch.wholesale) return 0;
+  const specific =
+    channel === "retail" ? Number(p.percentRetail) : Number(p.percentWholesale);
+  if (Number.isFinite(specific) && specific > 0) return clampPercent(specific);
+  const legacy = Number(p.percent);
+  if (Number.isFinite(legacy) && legacy > 0) return clampPercent(legacy);
+  return 0;
+}
+
+/** Effective Ks off for a channel (0 = none). */
+export function amountForChannel(promo, channel = "retail") {
+  const p = parsePromotion(promo);
+  if (p.kind !== "amount_off") return 0;
+  const ch = normalizeChannels(p.channels);
+  if (channel === "retail" && !ch.retail) return 0;
+  if (channel === "wholesale" && !ch.wholesale) return 0;
+  const specific =
+    channel === "retail"
+      ? Number(p.amountRetailKs)
+      : Number(p.amountWholesaleKs);
+  if (Number.isFinite(specific) && specific > 0) return clampAmount(specific);
+  const legacy = Number(p.amountKs);
+  if (Number.isFinite(legacy) && legacy > 0) return clampAmount(legacy);
+  return 0;
+}
+
+/**
+ * Unit sell price after % / amount off.
+ * BOGO keeps list price. Outside schedule → list price.
+ */
+export function saleUnitPriceKs(listPriceKs, promo, channel = "retail") {
+  const list = Math.max(0, Math.floor(Number(listPriceKs) || 0));
+  const p = parsePromotion(promo);
+  if (p.kind === "percent_off" || p.kind === "amount_off") {
+    if (!isPromotionLive(p)) return list;
+    const ch = normalizeChannels(p.channels);
+    if (channel === "retail" && !ch.retail) return list;
+    if (channel === "wholesale" && !ch.wholesale) return list;
+  }
+  if (p.kind === "percent_off") {
+    const pct = percentForChannel(p, channel);
+    if (pct >= 1) return Math.max(0, Math.round((list * (100 - pct)) / 100));
+  }
+  if (p.kind === "amount_off") {
+    const amt = amountForChannel(p, channel);
+    if (amt >= 1) return Math.max(0, list - amt);
+  }
+  return list;
+}
+
+/**
+ * Apply live wholesale % / Ks off to a price-list base (not shared baked price).
+ * @returns {{ saleKs: number, compareAtKs: number|null }}
+ */
+export function applyWholesalePromoToListBase(product, listBaseKs) {
+  const list = Math.max(0, Math.floor(Number(listBaseKs) || 0));
+  if (list <= 0) return { saleKs: 0, compareAtKs: null };
+  const promo = readPromotionFromAttributes(attributesFromProduct(product));
+  if (!isPromotionLive(promo)) return { saleKs: list, compareAtKs: null };
+  const ch = normalizeChannels(promo.channels);
+  if (!ch.wholesale) return { saleKs: list, compareAtKs: null };
+  const sale = saleUnitPriceKs(list, promo, "wholesale");
+  if (sale < list) return { saleKs: sale, compareAtKs: list };
+  return { saleKs: list, compareAtKs: null };
+}
+
 export function isPromotionLive(promo, now = new Date()) {
   const p = parsePromotion(promo);
   if (p.kind === "none") return false;

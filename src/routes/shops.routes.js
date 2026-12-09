@@ -297,9 +297,13 @@ router.get("/:id/products", async (req, res) => {
             /* ignore */
           }
         }
-        const ws = wholesaleDisplayForProduct(p, priceListState);
+        const ws = wholesaleDisplayForProduct(
+          { ...p, attributes },
+          priceListState,
+        );
         const priceB2bNum = ws.priceB2bKs;
         const compareCandidates = [
+          Number(ws.compareAtB2bKs),
           Number(p.compareAtB2bKs),
           Number(attributes.__compareAtB2bKs),
           Number(attributes.__listWholesaleKs),

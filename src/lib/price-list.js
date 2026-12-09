@@ -5,6 +5,7 @@ import { prisma } from "./prisma.js";
 import { normalizePhone } from "./phone.js";
 import { resolveUnitPrice } from "./mall-product.js";
 import { ensurePriceListsSchema } from "./ensure-schema.js";
+import { applyWholesalePromoToListBase } from "./product-promotion.js";
 
 /**
  * @typedef {{
@@ -152,8 +153,10 @@ export function resolveUnitPriceWithPriceList(
 
   const listKs = state.itemsByProductId.get(product.id);
   if (listKs != null && listKs > 0) {
+    /** Live wholesale promo applies on list base (shared WS is already baked). */
+    const { saleKs } = applyWholesalePromoToListBase(product, listKs);
     const resolved = resolveUnitPrice(
-      { ...product, priceB2bKs: listKs },
+      { ...product, priceB2bKs: saleKs > 0 ? saleKs : listKs },
       qty,
       requestedChannel,
     );
@@ -246,6 +249,7 @@ export async function purgeOrphanPriceListItems(shopId, productId = null) {
  * - List customer + SKU not on their list → wholesaleUnavailable
  * @returns {{
  *   priceB2bKs: number | null,
+ *   compareAtB2bKs: number | null,
  *   wholesaleUnavailable: boolean,
  *   priceSource: 'shared' | 'price_list' | 'none',
  *   onPriceList: boolean,
@@ -260,6 +264,7 @@ export function wholesaleDisplayForProduct(product, state) {
   if (!state?.enabled) {
     return {
       priceB2bKs: shared,
+      compareAtB2bKs: null,
       wholesaleUnavailable: false,
       priceSource: shared != null ? "shared" : "none",
       onPriceList: false,
@@ -273,6 +278,7 @@ export function wholesaleDisplayForProduct(product, state) {
     if (state.publicWholesale) {
       return {
         priceB2bKs: shared,
+        compareAtB2bKs: null,
         wholesaleUnavailable: false,
         priceSource: shared != null ? "shared" : "none",
         onPriceList,
@@ -280,6 +286,7 @@ export function wholesaleDisplayForProduct(product, state) {
     }
     return {
       priceB2bKs: null,
+      compareAtB2bKs: null,
       wholesaleUnavailable: false,
       priceSource: "none",
       onPriceList,
@@ -288,8 +295,10 @@ export function wholesaleDisplayForProduct(product, state) {
 
   const listKs = state.itemsByProductId.get(product.id);
   if (listKs != null && listKs > 0) {
+    const applied = applyWholesalePromoToListBase(product, listKs);
     return {
-      priceB2bKs: listKs,
+      priceB2bKs: applied.saleKs > 0 ? applied.saleKs : listKs,
+      compareAtB2bKs: applied.compareAtKs,
       wholesaleUnavailable: false,
       priceSource: "price_list",
       onPriceList: true,
@@ -299,6 +308,7 @@ export function wholesaleDisplayForProduct(product, state) {
   /** List customer, but this SKU has no line on their list. */
   return {
     priceB2bKs: null,
+    compareAtB2bKs: null,
     wholesaleUnavailable: true,
     priceSource: "none",
     onPriceList,
