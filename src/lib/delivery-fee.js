@@ -86,10 +86,82 @@ export function statesMatch(a, b) {
 }
 
 /**
- * Shop "home" state for same-state vs Express:
- * 1) Majority state among delivery zones
- * 2) Else match Shop.township against published townships
- * 3) Else null (Express / local delivery gating soft-fails)
+ * Resolve CRM state from shop.township tip and/or location line.
+ * Location examples: "XYZ Road · Ahmar, Ayeyarwady" / "…, Hlaing, Yangon"
+ */
+async function resolveStateFromShopCrm(shop) {
+  const tip = String(shop?.township || "").trim();
+  const location = String(shop?.location || "").trim();
+
+  const all = await prisma.township.findMany({
+    where: { active: true },
+    select: { id: true, state: true, name: true, nameEn: true, nameMm: true },
+    take: 800,
+  });
+
+  const matchTip = (raw) => {
+    const tipNorm = normalizeStateKey(raw);
+    if (!tipNorm) return null;
+    const byId = all.find((t) => t.id === raw);
+    if (byId?.state) return byId.state;
+    for (const t of all) {
+      if (statesMatch(t.state, raw)) return t.state;
+      const names = [t.name, t.nameEn, t.nameMm].filter(Boolean);
+      if (names.some((n) => normalizeStateKey(n) === tipNorm)) return t.state;
+    }
+    return null;
+  };
+
+  if (tip) {
+    const fromTip = matchTip(tip);
+    if (fromTip) return fromTip;
+  }
+
+  if (location) {
+    /** Prefer trailing ", State" (strip postal digits). */
+    const tail = location.split("·").pop() || location;
+    const m = tail.match(/,\s*([^,]+?)(?:\s+\d{3,6})?\s*$/);
+    if (m?.[1]) {
+      const fromLoc = matchTip(m[1].trim());
+      if (fromLoc) return fromLoc;
+    }
+    /** Distinct states — match any state label present in the location. */
+    const seen = new Set();
+    for (const t of all) {
+      const key = normalizeStateKey(t.state);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const label = normalizeStateKey(String(t.state).replace(/\s*\(MM\)\s*$/i, ""));
+      if (label.length >= 4 && normalizeStateKey(location).includes(label)) {
+        return t.state;
+      }
+    }
+  }
+  return null;
+}
+
+function majorityZoneState(zonesWithState) {
+  const counts = new Map();
+  for (const state of zonesWithState) {
+    if (!state) continue;
+    counts.set(state, (counts.get(state) || 0) + 1);
+  }
+  let best = null;
+  let bestN = -1;
+  for (const [state, n] of counts) {
+    if (n > bestN) {
+      best = state;
+      bestN = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * Shop "home" state for same-state pickup:
+ * 1) Shop CRM address (township / location) — authoritative
+ * 2) Else majority state among delivery zones (legacy fallback)
+ * 3) Else null
  */
 export async function getShopHomeState(shopId) {
   if (!shopId) return null;
@@ -99,50 +171,17 @@ export async function getShopHomeState(shopId) {
   });
   if (!shop) return null;
 
+  const crm = await resolveStateFromShopCrm(shop);
+  if (crm) return crm;
+
   const { zones } = unpackZonesJson(shop.delivery?.zonesJson);
-  const counts = new Map();
+  const zoneStates = [];
   for (const z of zones) {
     if (!z?.townshipId) continue;
     const t = await prisma.township.findUnique({ where: { id: z.townshipId } });
-    if (!t?.state) continue;
-    counts.set(t.state, (counts.get(t.state) || 0) + 1);
+    if (t?.state) zoneStates.push(t.state);
   }
-  if (counts.size > 0) {
-    let best = null;
-    let bestN = -1;
-    for (const [state, n] of counts) {
-      if (n > bestN) {
-        best = state;
-        bestN = n;
-      }
-    }
-    if (best) return best;
-  }
-
-  const tip = String(shop.township || "").trim();
-  if (tip) {
-    const byState = await prisma.township.findFirst({
-      where: { state: tip },
-      select: { state: true },
-    });
-    if (byState?.state) return byState.state;
-
-    const all = await prisma.township.findMany({
-      where: { active: true },
-      select: { state: true, name: true, nameEn: true, nameMm: true },
-      take: 800,
-    });
-    const tipNorm = normalizeStateKey(tip);
-    for (const t of all) {
-      if (statesMatch(t.state, tip)) return t.state;
-      const names = [t.name, t.nameEn, t.nameMm].filter(Boolean);
-      if (names.some((n) => normalizeStateKey(n) === tipNorm)) return t.state;
-      if (names.some((n) => tipNorm.includes(normalizeStateKey(n)) && normalizeStateKey(n).length > 3)) {
-        return t.state;
-      }
-    }
-  }
-  return null;
+  return majorityZoneState(zoneStates);
 }
 
 /** Normalize Express state rows: [{ state, feeKs }]. */

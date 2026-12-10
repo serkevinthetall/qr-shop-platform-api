@@ -8,7 +8,7 @@ alwaysApply: true
 In `src/lib/delivery-fee.js` → `resolveDeliveryOptions`:
 
 - `canDelivery` = delivery enabled + township in zones
-- `canPickup` = pickup enabled && **sameState** (shop home state = buyer township state)
+- `canPickup` = pickup enabled && **sameState** (shop **CRM address** state = buyer township state; not zone-majority)
 - `canExpress` = express enabled + state on list + **!inZone**
 
 Do **not** grant pickup from `inZone` alone. Different states (e.g. Yangon buyer, Shan/Ayeyarwady shop) must not see Pickup even if the township is in local delivery zones.
