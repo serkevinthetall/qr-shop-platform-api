@@ -1,0 +1,18 @@
+---
+description: Platform delivery resolveDeliveryOptions rules (do not regress)
+alwaysApply: true
+---
+
+# Delivery fulfillment (Platform API)
+
+## Local township = Delivery + Pickup
+
+In `src/lib/delivery-fee.js` → `resolveDeliveryOptions`:
+
+- `canDelivery` = delivery enabled + township in zones
+- `canPickup` = pickup enabled && (**sameState OR inZone**)
+- `canExpress` = express enabled + state on list + **!inZone**
+
+Do **not** require `sameState` alone for pickup. In-zone buyers must get Delivery + Pickup when both toggles are On.
+
+Order place must use this same function (server fee authoritative).
