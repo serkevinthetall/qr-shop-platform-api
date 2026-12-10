@@ -184,7 +184,8 @@ export async function getExpressFeeForState(shopId, buyerState) {
  * - Delivery: township is in the shop’s local zones.
  * - Express: only when Delivery does NOT cover this township, and buyer
  *   state is on the shop’s express list.
- * - Pickup: same state as shop home only (never other states).
+ * - Pickup: same state as shop home, OR buyer township is in local zones
+ *   (local delivery township always gets Delivery + Pickup when both On).
  * - contactShop: township known but no Delivery / Express / Pickup.
  */
 export async function resolveDeliveryOptions(shopId, buyerTownshipId) {
@@ -216,7 +217,11 @@ export async function resolveDeliveryOptions(shopId, buyerTownshipId) {
   const canDelivery = deliveryEnabled && inZone;
   /** Express fills gaps — never alongside Delivery for the same township. */
   const canExpress = expressEnabled && inExpressState && !inZone;
-  const canPickup = pickupEnabled && sameState === true;
+  /**
+   * Local zone buyers must see Pickup even when homeState lookup fails —
+   * being in a merchant delivery township already means “local” to the shop.
+   */
+  const canPickup = pickupEnabled && (sameState === true || inZone);
 
   const contactShop = Boolean(buyerTownshipId) && !canDelivery && !canExpress && !canPickup;
 
