@@ -1,4 +1,5 @@
 import { prisma } from "./prisma.js";
+import { parseStoreStyle, storeStyleToJson } from "./store-style.js";
 
 let expressColumnReady = false;
 let wholesaleMinQtyReady = false;
@@ -17,6 +18,7 @@ let shopSubscriptionReady = false;
 let platformSettingsMerchantMaintReady = false;
 let compareAtB2bReady = false;
 let attributesJsonLongTextReady = false;
+let shopStoreStyleTextReady = false;
 let priceListsReady = false;
 
 function isDupColumn(err) {
@@ -609,6 +611,90 @@ export async function ensureAttributesJsonLongText() {
 }
 
 /**
+ * Store appearance JSON was VARCHAR(191) and truncated at `"website":{`,
+ * so Catalog grid/list never saved. Expand + rewrite broken rows.
+ */
+export async function ensureShopStoreStyleText() {
+  if (shopStoreStyleTextReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Shop\`
+      MODIFY COLUMN \`storeStyleJson\` TEXT NOT NULL
+    `);
+    console.log("ensure-schema: Shop.storeStyleJson → TEXT");
+  } catch (err) {
+    console.warn(
+      "ensure-schema: storeStyleJson TEXT",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Shop\`
+      MODIFY COLUMN \`openingHoursJson\` TEXT NOT NULL
+    `);
+  } catch (err) {
+    console.warn(
+      "ensure-schema: openingHoursJson TEXT",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Shop\`
+      MODIFY COLUMN \`aboutText\` TEXT NULL
+    `);
+  } catch (err) {
+    console.warn(
+      "ensure-schema: aboutText TEXT",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+
+  try {
+    const rows = await prisma.shop.findMany({
+      select: { id: true, storeStyleJson: true },
+    });
+    let fixed = 0;
+    for (const row of rows) {
+      const raw = String(row.storeStyleJson || "").trim();
+      if (!raw || raw === "{}") continue;
+      try {
+        JSON.parse(raw);
+        continue;
+      } catch {
+        /* truncated / invalid — rebuild from salvage + defaults */
+      }
+      let phone;
+      const m = raw.match(/"phone"\s*:\s*(\{(?:[^{}]|\{[^{}]*\})*\})/);
+      if (m?.[1]) {
+        try {
+          phone = JSON.parse(m[1]);
+        } catch {
+          phone = undefined;
+        }
+      }
+      const next = storeStyleToJson({ phone, website: undefined });
+      await prisma.shop.update({
+        where: { id: row.id },
+        data: { storeStyleJson: next },
+      });
+      fixed += 1;
+    }
+    if (fixed > 0) {
+      console.log(`ensure-schema: repaired ${fixed} truncated storeStyleJson row(s)`);
+    }
+  } catch (err) {
+    console.warn(
+      "ensure-schema: storeStyleJson repair",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+
+  shopStoreStyleTextReady = true;
+}
+
+/**
  * Shop price lists (Hostinger may lack prisma db push).
  * ShopFeatures.priceListsEnabled + priceListsPublicWholesale
  * + PriceList + PriceListItem + GuestPhoneAccess.priceListId
@@ -772,6 +858,7 @@ export async function ensureSchemaPatches() {
     ensureWholesaleMinQtyColumn().catch(() => {}),
     ensureCompareAtB2bKsColumn().catch(() => {}),
     ensureAttributesJsonLongText().catch(() => {}),
+    ensureShopStoreStyleText().catch(() => {}),
     ensureProductBadgeTable().catch(() => {}),
     ensureAdminViewOtpTable().catch(() => {}),
     ensurePasswordLoginEnabledColumn().catch(() => {}),

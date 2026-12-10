@@ -18,25 +18,33 @@ export function defaultStoreStyle() {
 
 function normalizePreset(raw, fallback) {
   const s = raw && typeof raw === "object" ? raw : {};
-  const listLayout = ["grid-2", "grid-3", "grid-4", "list"].includes(s.listLayout)
-    ? s.listLayout
+  /** listLayout "list" is legacy — map to grid-2 + start on list. */
+  const rawLayout = s.listLayout;
+  const listLayout = ["grid-2", "grid-3", "grid-4", "list"].includes(rawLayout)
+    ? rawLayout === "list"
+      ? "grid-2"
+      : rawLayout
     : fallback.listLayout;
-  const allowGrid = s.allowGrid ?? listLayout !== "list";
-  const allowList = s.allowList ?? listLayout === "list";
+  /**
+   * Buyers always get Grid + List on the live shop website (Merchant Store style).
+   * Older rows / truncated JSON often forced allowList=false — do not keep that.
+   */
+  const allowGrid = true;
+  const allowList = true;
   let defaultBuyerView =
     s.defaultBuyerView === "list" || s.defaultBuyerView === "grid"
       ? s.defaultBuyerView
-      : fallback.defaultBuyerView;
-  if (!allowGrid && allowList) defaultBuyerView = "list";
-  if (allowGrid && !allowList) defaultBuyerView = "grid";
+      : rawLayout === "list"
+        ? "list"
+        : fallback.defaultBuyerView;
   return {
     listLayout,
     showCover: s.showCover !== false,
     showTagline: Boolean(s.showTagline),
     logoSize: ["sm", "md", "lg"].includes(s.logoSize) ? s.logoSize : fallback.logoSize,
     cardStyle: s.cardStyle === "compact" ? "compact" : "mall",
-    allowGrid: allowGrid !== false,
-    allowList: Boolean(allowList),
+    allowGrid,
+    allowList,
     defaultBuyerView,
     autoGrid: s.autoGrid !== false,
   };

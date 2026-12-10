@@ -175,12 +175,12 @@ model Shop {
    * Off = public visitors cannot open the storefront (personal External links still work).
    */
   websitePublished Boolean @default(false)
-  /** Store style presets: { phone: StoreStylePreset, website: StoreStylePreset } */
-  storeStyleJson   String  @default("{}")
+  /** Store style presets: { phone: StoreStylePreset, website: StoreStylePreset } — TEXT (MySQL VARCHAR(191) truncated saves). */
+  storeStyleJson   String  @default("{}") @db.Text
   /** About tab copy for the shop website */
-  aboutText        String?
+  aboutText        String? @db.Text
   /** Opening hours for About: { enabled, days: { mon…sun: { closed, open, close } } } */
-  openingHoursJson String  @default("{}")
+  openingHoursJson String  @default("{}") @db.Text
   /**
    * Platform subscription (Admin + Merchant synced).
    * plan: trial | premium · status: none | active | due | canceled
