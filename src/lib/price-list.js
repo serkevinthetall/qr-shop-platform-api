@@ -287,16 +287,14 @@ export function wholesaleDisplayForProduct(product, state) {
       };
     }
     /**
-     * Invisible On: still show the wholesale column as unavailable
-     * (same UX as a list customer without this SKU on their list).
-     * Only when the SKU has shared WS or sits on any list — avoid a
-     * empty “unavailable” column on pure retail SKUs.
+     * Invisible On: every SKU shows Wholesale as unavailable for normal
+     * buyers (same box as a list customer missing a line) — including
+     * retail-only cards that previously hid the column entirely.
      */
-    const showUnavailableBox = shared != null || onPriceList;
     return {
       priceB2bKs: null,
       compareAtB2bKs: null,
-      wholesaleUnavailable: showUnavailableBox,
+      wholesaleUnavailable: true,
       priceSource: "none",
       onPriceList,
     };
