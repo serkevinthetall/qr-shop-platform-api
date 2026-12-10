@@ -1,18 +1,16 @@
 ---
-description: Platform delivery resolveDeliveryOptions rules (do not regress)
+description: Delivery / pickup / express rules (Platform API — do not regress)
 alwaysApply: true
 ---
 
 # Delivery fulfillment (Platform API)
 
-## Local township = Delivery + Pickup
-
 In `src/lib/delivery-fee.js` → `resolveDeliveryOptions`:
 
 - `canDelivery` = delivery enabled + township in zones
-- `canPickup` = pickup enabled && (**sameState OR inZone**)
+- `canPickup` = pickup enabled && **sameState** (shop home state = buyer township state)
 - `canExpress` = express enabled + state on list + **!inZone**
 
-Do **not** require `sameState` alone for pickup. In-zone buyers must get Delivery + Pickup when both toggles are On.
+Do **not** grant pickup from `inZone` alone. Different states (e.g. Yangon buyer, Shan/Ayeyarwady shop) must not see Pickup even if the township is in local delivery zones.
 
 Order place must use this same function (server fee authoritative).
