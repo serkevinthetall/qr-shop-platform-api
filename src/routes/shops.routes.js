@@ -350,6 +350,7 @@ router.get("/:id/products", async (req, res) => {
           })(),
           sellOnMarketplace:
             p.sellOnMarketplace === true || p.sellOnMarketplace === 1,
+          sellOnApp: p.sellOnApp === true || p.sellOnApp === 1,
           sellOnOwnPage:
             p.sellOnOwnPage !== false &&
             p.sellOnOwnPage !== 0 &&
@@ -357,11 +358,20 @@ router.get("/:id/products", async (req, res) => {
           /**
            * Card + / cart: Marketplace channel must be On.
            * Catalog-only SKUs stay visible on the shop site without quick-add.
+           * QR App uses sellOnApp (see canOrderApp) for its storefront +.
            */
           canOrder:
             ch.canOrder &&
             !ch.portfolioOnly &&
             (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
+            (Math.max(0, Math.floor(Number(p.stock) || 0)) > 0 ||
+              p.sellWhenOutOfStock === true ||
+              p.sellWhenOutOfStock === 1 ||
+              p.sellWhenOutOfStock === "1"),
+          canOrderApp:
+            ch.canOrder &&
+            !ch.portfolioOnly &&
+            (p.sellOnApp === true || p.sellOnApp === 1) &&
             (Math.max(0, Math.floor(Number(p.stock) || 0)) > 0 ||
               p.sellWhenOutOfStock === true ||
               p.sellWhenOutOfStock === 1 ||
