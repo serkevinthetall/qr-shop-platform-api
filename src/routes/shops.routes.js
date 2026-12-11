@@ -348,9 +348,20 @@ router.get("/:id/products", async (req, res) => {
             const foodInfo = foodInfoForBuyer(p);
             return foodInfo ? { foodInfo } : {};
           })(),
+          sellOnMarketplace:
+            p.sellOnMarketplace === true || p.sellOnMarketplace === 1,
+          sellOnOwnPage:
+            p.sellOnOwnPage !== false &&
+            p.sellOnOwnPage !== 0 &&
+            p.sellOnOwnPage !== "0",
+          /**
+           * Card + / cart: Marketplace channel must be On.
+           * Catalog-only SKUs stay visible on the shop site without quick-add.
+           */
           canOrder:
             ch.canOrder &&
             !ch.portfolioOnly &&
+            (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
             (Math.max(0, Math.floor(Number(p.stock) || 0)) > 0 ||
               p.sellWhenOutOfStock === true ||
               p.sellWhenOutOfStock === 1 ||

@@ -549,8 +549,11 @@ router.get("/products", requireGuest, async (req, res) => {
             const foodInfo = foodInfoForBuyer(p);
             return foodInfo ? { foodInfo } : {};
           })(),
+          sellOnMarketplace:
+            p.sellOnMarketplace === true || p.sellOnMarketplace === 1,
           canOrder:
             priced.canOrder !== false &&
+            (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
             Math.max(0, Math.floor(Number(p.stock) || 0)) > 0,
         };
       }),
