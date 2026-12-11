@@ -845,12 +845,16 @@ router.post("/guest", requireGuest, async (req, res) => {
     }
 
     const src = parsed.data.source ?? "qr_guest";
+    /** Guests have no User profile — township must come from the place payload. */
+    const guestTownshipId = parsed.data.townshipId || null;
     const result = await createOrderPayload(parsed.data, {
       buyerId: null,
       buyerPhone: req.guest.phone,
       source: src,
       clientSurface: resolveClientSurface(req, src, parsed.data.clientSurface),
       requirePhoneB2bGate: true,
+      profileAddress: parsed.data.address || null,
+      profileTownshipId: guestTownshipId,
     });
     if (result.error) {
       return respondOrderError(res, result.error);
