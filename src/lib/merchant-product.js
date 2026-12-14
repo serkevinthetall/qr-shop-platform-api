@@ -17,6 +17,22 @@ function isUnknownColumnError(err) {
   );
 }
 
+/** Hostinger rows with foodInfoJson NULL break Prisma (schema says non-null String). */
+function isNullFoodInfoJsonError(err) {
+  if (err?.code === "P2032" && err?.meta?.field === "foodInfoJson") return true;
+  const msg = String(err?.message || err || "");
+  return (
+    /foodInfoJson/i.test(msg) &&
+    /incompatible value of "null"|expected non-nullable/i.test(msg)
+  );
+}
+
+async function backfillNullFoodInfoJson() {
+  await prisma.$executeRawUnsafe(
+    `UPDATE \`Product\` SET \`foodInfoJson\` = '{}' WHERE \`foodInfoJson\` IS NULL`,
+  );
+}
+
 /** Buyer mall/app list — omit foodInfoJson so Hostinger still serves when column is missing. */
 const buyerProductScalars = {
   id: true,
@@ -343,7 +359,16 @@ export async function loadShopProductById(shopId, productId) {
   try {
     return await viaPrisma();
   } catch (err) {
-    if (!isUnknownColumnError(err)) throw err;
+    if (isNullFoodInfoJsonError(err)) {
+      await backfillNullFoodInfoJson().catch(() => {});
+      try {
+        return await viaPrisma();
+      } catch {
+        /* fall through to raw */
+      }
+    } else if (!isUnknownColumnError(err)) {
+      throw err;
+    }
   }
 
   await ensureProductFoodInfoColumn().catch(() => {});
@@ -351,7 +376,16 @@ export async function loadShopProductById(shopId, productId) {
   try {
     return await viaPrisma();
   } catch (err) {
-    if (!isUnknownColumnError(err)) throw err;
+    if (isNullFoodInfoJsonError(err)) {
+      await backfillNullFoodInfoJson().catch(() => {});
+      try {
+        return await viaPrisma();
+      } catch {
+        /* fall through to raw */
+      }
+    } else if (!isUnknownColumnError(err)) {
+      throw err;
+    }
   }
 
   const rows = await prisma.$queryRawUnsafe(
@@ -382,7 +416,16 @@ export async function updateShopProduct(productId, data) {
     return await run(data);
   } catch (err) {
     lastErr = err;
-    if (!isUnknownColumnError(err)) throw err;
+    if (isNullFoodInfoJsonError(err)) {
+      await backfillNullFoodInfoJson().catch(() => {});
+      try {
+        return await run(data);
+      } catch (err2) {
+        lastErr = err2;
+      }
+    } else if (!isUnknownColumnError(err)) {
+      throw err;
+    }
   }
 
   await ensureProductFoodInfoColumn().catch(() => {});
@@ -391,7 +434,16 @@ export async function updateShopProduct(productId, data) {
     return await run(data);
   } catch (err) {
     lastErr = err;
-    if (!isUnknownColumnError(err)) throw err;
+    if (isNullFoodInfoJsonError(err)) {
+      await backfillNullFoodInfoJson().catch(() => {});
+      try {
+        return await run(data);
+      } catch (err2) {
+        lastErr = err2;
+      }
+    } else if (!isUnknownColumnError(err)) {
+      throw err;
+    }
   }
 
   /** Column still missing — drop optional JSON / new cols so price patches succeed. */

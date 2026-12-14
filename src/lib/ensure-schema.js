@@ -404,6 +404,20 @@ export async function ensureProductFoodInfoColumn() {
       throw err;
     }
   }
+  /** Prisma schema: String (non-null). NULL rows → P2032 on find/update. */
+  try {
+    const n = await prisma.$executeRawUnsafe(
+      `UPDATE \`Product\` SET \`foodInfoJson\` = '{}' WHERE \`foodInfoJson\` IS NULL`,
+    );
+    if (n) {
+      console.log(`ensure-schema: backfilled foodInfoJson NULL → '{}' (${n} rows)`);
+    }
+  } catch (err) {
+    console.warn(
+      "ensure-schema: foodInfoJson null backfill",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
   productFoodInfoReady = true;
 }
 
