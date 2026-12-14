@@ -199,7 +199,10 @@ export function toAppCatalogProduct(p, viewer = {}) {
     portfolioOnly: false,
     canOrder:
       channels.canOrder &&
-      (p.sellOnApp === true || p.sellOnApp === 1) &&
+      (p.sellOnApp === true ||
+        p.sellOnApp === 1 ||
+        p.sellOnMarketplace === true ||
+        p.sellOnMarketplace === 1) &&
       stockAllowsOrder(p),
     channels: {
       b2cEnabled: retail != null,

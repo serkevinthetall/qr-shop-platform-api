@@ -306,6 +306,10 @@ router.post("/products", async (req, res) => {
     let sellOnMarketplace =
       !catalogOnly && published && data.sellOnMarketplace === true;
     let sellOnApp = !catalogOnly && published && data.sellOnApp === true;
+    /** Marketplace tile = mall + QR App (keep flags paired). */
+    const onQr = sellOnMarketplace || sellOnApp;
+    sellOnMarketplace = onQr;
+    sellOnApp = onQr;
     if (sellOnMarketplace) {
       const settings = await prisma.platformSettings.findUnique({
         where: { id: "default" },
@@ -492,6 +496,13 @@ router.put("/products/:id", async (req, res) => {
       if (await shopIsCatalogOnly(shopId)) {
         data.sellOnMarketplace = false;
         data.sellOnApp = false;
+      } else if (
+        typeof data.sellOnMarketplace === "boolean" ||
+        typeof data.sellOnApp === "boolean"
+      ) {
+        const onQr = data.sellOnMarketplace === true || data.sellOnApp === true;
+        data.sellOnMarketplace = onQr;
+        data.sellOnApp = onQr;
       }
     }
 

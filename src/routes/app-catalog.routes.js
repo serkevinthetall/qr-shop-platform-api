@@ -5,7 +5,7 @@
  * GET /api/app/catalog/categories
  * GET /api/app/catalog/:id
  *
- * - Only SKUs with sellOnApp
+ * - SKUs with sellOnApp or sellOnMarketplace (Merchant Marketplace tile = mall + app)
  * - Retail by default; wholesale when merchant allowed this registered phone
  */
 import { Router } from "express";
@@ -90,7 +90,7 @@ async function wholesaleShopIdsForReq(req) {
 
 /**
  * GET /api/app/catalog/categories
- * Only categories that have ≥1 active sellOnApp product from an approved shop
+ * Only categories that have ≥1 active App/Marketplace-channel product from an approved shop
  * (same visibility gate as GET /api/app/catalog). Empty categories stay hidden
  * from QR App home chips.
  */

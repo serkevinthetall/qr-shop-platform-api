@@ -371,7 +371,10 @@ router.get("/:id/products", async (req, res) => {
           canOrderApp:
             ch.canOrder &&
             !ch.portfolioOnly &&
-            (p.sellOnApp === true || p.sellOnApp === 1) &&
+            (p.sellOnApp === true ||
+              p.sellOnApp === 1 ||
+              p.sellOnMarketplace === true ||
+              p.sellOnMarketplace === 1) &&
             (Math.max(0, Math.floor(Number(p.stock) || 0)) > 0 ||
               p.sellWhenOutOfStock === true ||
               p.sellWhenOutOfStock === 1 ||

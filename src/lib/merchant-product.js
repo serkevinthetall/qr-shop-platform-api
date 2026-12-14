@@ -488,7 +488,16 @@ export function buyerStockWhere() {
  */
 export function sellChannelWhere(channel) {
   if (channel === "own") return { active: true };
-  if (channel === "app") return { sellOnApp: true, active: true };
+  /**
+   * App catalog = Merchant "Marketplace" tile (mall + QR App stay in sync).
+   * Include sellOnMarketplace so older mall-only rows still appear in QR App.
+   */
+  if (channel === "app") {
+    return {
+      active: true,
+      OR: [{ sellOnApp: true }, { sellOnMarketplace: true }],
+    };
+  }
   return { sellOnMarketplace: true, active: true };
 }
 
@@ -670,8 +679,14 @@ export function productWriteData(body, { partial = false } = {}) {
       app = false;
       own = body.showOnWebsite;
     }
-    if (marketplace !== undefined) set("sellOnMarketplace", marketplace);
-    if (app !== undefined) set("sellOnApp", app);
+    /** Marketplace tile = mall + QR App — never leave the two flags diverged. */
+    if (marketplace !== undefined || app !== undefined) {
+      const onQr = marketplace === true || app === true;
+      set("sellOnMarketplace", onQr);
+      set("sellOnApp", onQr);
+      marketplace = onQr;
+      app = onQr;
+    }
     if (own !== undefined) set("sellOnOwnPage", own);
 
     if (partial && (marketplace === undefined || app === undefined || own === undefined)) {

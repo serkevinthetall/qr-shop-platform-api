@@ -168,7 +168,7 @@ async function notifyBuyersProductBadgeAsync(
   { previousBadge, previousSellOnApp } = {},
 ) {
   if (!product?.id) return;
-  if (!product.active || !product.sellOnApp) return;
+  if (!product.active || !(product.sellOnApp || product.sellOnMarketplace)) return;
 
   const ribbon = String(product.badge || "").trim();
   if (!ribbon || isBlockedBuyerBadge(ribbon)) return;
