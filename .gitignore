@@ -11,6 +11,7 @@ reports/
 .DS_Store
 uploads/*
 !uploads/.gitkeep
+graphify-out/
 
 .cursor/*
 !.cursor/worktrees.json
