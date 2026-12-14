@@ -520,7 +520,11 @@ router.put("/products/:id", async (req, res) => {
     return ok(res, publicMerchantProduct(row));
   } catch (err) {
     console.error("merchant product update", err);
-    return fail(res, 500, "Could not update product", "db_error");
+    return fail(res, 500, "Could not update product", "db_error", {
+      prismaCode: err?.code || null,
+      detail: String(err?.message || err).slice(0, 400),
+      meta: err?.meta || null,
+    });
   }
 });
 
@@ -564,7 +568,11 @@ router.patch("/products/:id/stock", async (req, res) => {
     return ok(res, publicMerchantProduct(row));
   } catch (err) {
     console.error("merchant product stock", err);
-    return fail(res, 500, "Could not update stock", "db_error");
+    return fail(res, 500, "Could not update stock", "db_error", {
+      prismaCode: err?.code || null,
+      detail: String(err?.message || err).slice(0, 400),
+      meta: err?.meta || null,
+    });
   }
 });
 
