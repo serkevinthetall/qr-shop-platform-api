@@ -1556,7 +1556,7 @@ router.get("/accounts", async (req, res) => {
 
 /**
  * POST /api/admin/accounts/:userId/open-shop
- * Merchant only — issue a short merchant JWT so Admin can open that shop
+ * Merchant only — issue a 1h merchant JWT so Admin can open that shop
  * in the Merchant app (no merchant password).
  */
 router.post("/accounts/:userId/open-shop", async (req, res) => {
@@ -1589,7 +1589,7 @@ router.post("/accounts/:userId/open-shop", async (req, res) => {
     const { issueSession } = await import("../lib/auth-session.js");
     const session = issueSession(target, undefined, {
       impersonatedBy: adminUserId,
-      expiresIn: "2h",
+      expiresIn: "1h",
     });
 
     return ok(res, {
@@ -1601,7 +1601,7 @@ router.post("/accounts/:userId/open-shop", async (req, res) => {
         slug: target.shop.slug,
         status: target.shop.status,
       },
-      expiresIn: "2h",
+      expiresIn: "1h",
       impersonatedBy: adminUserId,
     });
   } catch (err) {
