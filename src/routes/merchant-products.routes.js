@@ -176,6 +176,7 @@ const createSchema = z.object({
   foodInfo: z
     .object({
       enabled: z.boolean().optional(),
+      kind: z.enum(["food", "custom"]).optional(),
       ingredientsEn: z.string().optional(),
       ingredientsMy: z.string().optional(),
       allergen: z.string().optional(),
@@ -184,6 +185,14 @@ const createSchema = z.object({
       nutritionFat: z.string().optional(),
       nutritionSodium: z.string().optional(),
       storage: z.string().optional(),
+      sections: z
+        .array(
+          z.object({
+            title: z.string().optional(),
+            body: z.string().optional(),
+          }),
+        )
+        .optional(),
     })
     .nullable()
     .optional(),
