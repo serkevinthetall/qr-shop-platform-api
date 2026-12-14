@@ -16,6 +16,7 @@ export const UPLOAD_KINDS = Object.freeze([
   "payment-qr",
   "payment-slips",
   "docs",
+  "ads",
 ]);
 
 const IMAGE_MIME = new Set([
