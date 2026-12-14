@@ -147,6 +147,25 @@ router.post("/pos/charge", async (req, res) => {
       console.warn("pos stock move", e);
     }
 
+    void import("../lib/shop-activity.js")
+      .then(async ({ logShopActivity }) => {
+        const shop = await prisma.shop.findUnique({
+          where: { id: shopId },
+          select: { name: true },
+        });
+        return logShopActivity({
+          type: "order_received",
+          shopId,
+          shopName: shop?.name || null,
+          title: `POS · ${order.code || order.id.slice(0, 8)}`,
+          detail: `${buyerName} · ${subtotalKs} Ks · in-store`,
+          actorName: buyerName,
+          actorEmail: "",
+          meta: { orderId: order.id, code: order.code || null, source: "pos" },
+        });
+      })
+      .catch(() => {});
+
     return ok(res.status(201), order);
   } catch (err) {
     if (String(err?.message || "").startsWith("STOCK:")) {

@@ -90,6 +90,28 @@ router.get("/overview", async (_req, res) => {
   }
 });
 
+/**
+ * GET /api/admin/activity
+ * Live shop ops (product creates, orders). Optional ?shopId= · ?type= · ?take=
+ */
+router.get("/activity", async (req, res) => {
+  try {
+    const { listShopActivity } = await import("../lib/shop-activity.js");
+    const shopId = String(req.query.shopId || "").trim();
+    const type = String(req.query.type || "").trim();
+    const take = Number(req.query.take) || 100;
+    const rows = await listShopActivity({
+      shopId: shopId || undefined,
+      type: type || undefined,
+      take,
+    });
+    return ok(res, rows);
+  } catch (err) {
+    console.error("admin activity", err);
+    return fail(res, 500, "Could not load activity", "db_error");
+  }
+});
+
 /** GET /api/admin/merchants — all shops for review */
 router.get("/merchants", async (_req, res) => {
   try {

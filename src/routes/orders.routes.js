@@ -694,6 +694,20 @@ async function createOrderPayload(
     orderCode: order.code,
     shopName: order.shop?.name,
   });
+  void import("../lib/shop-activity.js")
+    .then(({ logShopActivity }) =>
+      logShopActivity({
+        type: "order_received",
+        shopId: order.shopId,
+        shopName: order.shop?.name || null,
+        title: `Order · ${order.code || order.id.slice(0, 8)}`,
+        detail: `${order.buyerName || "Buyer"} · ${order.totalKs ?? 0} Ks · ${order.source || "marketplace"}`,
+        actorName: order.buyerName || "Buyer",
+        actorEmail: "",
+        meta: { orderId: order.id, code: order.code || null },
+      }),
+    )
+    .catch(() => {});
   return { order };
 }
 

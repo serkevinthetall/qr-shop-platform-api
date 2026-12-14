@@ -20,6 +20,7 @@ let compareAtB2bReady = false;
 let attributesJsonLongTextReady = false;
 let shopStoreStyleTextReady = false;
 let priceListsReady = false;
+let shopActivityReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -866,6 +867,38 @@ export async function ensureOrderLinePriceMetaColumns() {
   orderLinePriceMetaReady = true;
 }
 
+/** Admin Activity — merchant product creates + orders (not browser audit). */
+export async function ensureShopActivityTable() {
+  if (shopActivityReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`ShopActivity\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`type\` VARCHAR(32) NOT NULL,
+        \`shopId\` VARCHAR(191) NOT NULL,
+        \`shopName\` VARCHAR(255) NULL,
+        \`title\` VARCHAR(255) NOT NULL,
+        \`detail\` VARCHAR(1000) NULL,
+        \`actorName\` VARCHAR(255) NULL,
+        \`actorEmail\` VARCHAR(255) NULL,
+        \`metaJson\` TEXT NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`ShopActivity_shopId_createdAt_idx\` (\`shopId\`, \`createdAt\`),
+        KEY \`ShopActivity_type_createdAt_idx\` (\`type\`, \`createdAt\`),
+        KEY \`ShopActivity_createdAt_idx\` (\`createdAt\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    console.log("ensure-schema: ensured ShopActivity");
+    shopActivityReady = true;
+  } catch (err) {
+    console.warn(
+      "ensure-schema: ShopActivity",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -889,5 +922,6 @@ export async function ensureSchemaPatches() {
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),
     ensurePriceListsSchema().catch(() => {}),
     ensureOrderLinePriceMetaColumns().catch(() => {}),
+    ensureShopActivityTable().catch(() => {}),
   ]);
 }

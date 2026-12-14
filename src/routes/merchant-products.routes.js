@@ -380,6 +380,20 @@ router.post("/products", async (req, res) => {
       previousBadge: null,
       previousSellOnApp: false,
     });
+    void import("../lib/shop-activity.js")
+      .then(({ logShopActivity }) =>
+        logShopActivity({
+          type: "product_created",
+          shopId,
+          shopName: shop.name,
+          title: `Product · ${row.name}`,
+          detail: `${row.priceKs ?? 0} Ks · stock ${row.stock ?? 0}`,
+          actorName: req.user?.name || shop.name,
+          actorEmail: req.user?.email || shop.email || "",
+          meta: { productId: row.id },
+        }),
+      )
+      .catch(() => {});
     return ok(res.status(201), publicMerchantProduct(row));
   } catch (err) {
     console.error("merchant product create", err);
