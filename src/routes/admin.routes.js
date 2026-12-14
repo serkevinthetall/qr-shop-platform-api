@@ -40,6 +40,11 @@ import {
   SUB_PERIOD_MONTHS,
   subscriptionPayload,
 } from "../lib/shop-subscription.js";
+import {
+  listAdminAuthSessions,
+  revokeAuthSession,
+  touchAuthSession,
+} from "../lib/auth-sessions.js";
 
 const router = Router();
 
@@ -49,6 +54,35 @@ function withSubscription(shop) {
 }
 
 router.use(requireAuth, requireRole("admin"));
+
+/** GET /api/admin/login-devices — which devices are signed into Admin */
+router.get("/login-devices", async (req, res) => {
+  try {
+    void touchAuthSession(req.user.jti);
+    const sessions = await listAdminAuthSessions(req.user.jti);
+    return ok(res, { sessions });
+  } catch (err) {
+    console.error("admin login-devices", err);
+    return fail(res, 500, "Could not load login devices", "db_error");
+  }
+});
+
+/** DELETE /api/admin/login-devices/:id — end an Admin session */
+router.delete("/login-devices/:id", async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!id) return fail(res, 400, "Missing session id");
+    const sessions = await listAdminAuthSessions(req.user.jti);
+    if (!sessions.some((s) => s.id === id)) {
+      return fail(res, 404, "Device session not found");
+    }
+    await revokeAuthSession(id);
+    return ok(res, { ok: true, revokedId: id });
+  } catch (err) {
+    console.error("admin revoke login-device", err);
+    return fail(res, 500, "Could not revoke device", "db_error");
+  }
+});
 
 /** GET /api/admin/overview */
 router.get("/overview", async (_req, res) => {

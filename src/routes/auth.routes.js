@@ -6,6 +6,12 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
 import { issueSession, publicUser } from "../lib/auth-session.js";
+import {
+  createAuthSession,
+  listUserAuthSessions,
+  revokeAuthSession,
+  touchAuthSession,
+} from "../lib/auth-sessions.js";
 import { normalizeLogin, normalizePhone } from "../lib/phone.js";
 import { formatLocation } from "../lib/township.js";
 import {
@@ -29,6 +35,8 @@ const loginSchema = z.object({
    * - Admin: "admin" (also accepts super_admin)
    */
   role: z.enum(["buyer", "merchant", "staff", "admin", "super_admin"]).optional(),
+  /** Optional client device name for Login devices */
+  deviceLabel: z.string().max(120).optional(),
 });
 
 const registerBuyerSchema = z.object({
@@ -133,7 +141,18 @@ router.post("/login", async (req, res) => {
       user.passwordLoginEnabled = true;
     }
 
-    return ok(res, issueSession(user));
+    let jti;
+    try {
+      const session = await createAuthSession(
+        req,
+        user.id,
+        parsed.data.deviceLabel,
+      );
+      jti = session.id;
+    } catch (e) {
+      console.warn("auth session create", String(e?.message || e).slice(0, 160));
+    }
+    return ok(res, issueSession(user, undefined, jti ? { jti } : {}));
   } catch (err) {
     console.error("login error", err);
     const detail = String(err?.message || err).slice(0, 180);
@@ -490,6 +509,31 @@ router.patch("/me", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("patch me error", err);
     return fail(res, 500, "Could not update profile", "db_error");
+  }
+});
+
+/** GET /api/auth/sessions — devices signed in as this user */
+router.get("/sessions", requireAuth, async (req, res) => {
+  try {
+    void touchAuthSession(req.user.jti);
+    const sessions = await listUserAuthSessions(req.user.sub, req.user.jti);
+    return ok(res, { sessions });
+  } catch (err) {
+    console.error("list sessions", err);
+    return fail(res, 500, "Could not load login devices", "db_error");
+  }
+});
+
+/** DELETE /api/auth/sessions/:id — revoke one of your devices */
+router.delete("/sessions/:id", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!id) return fail(res, 400, "Missing session id");
+    await revokeAuthSession(id, { userId: req.user.sub });
+    return ok(res, { ok: true, revokedId: id });
+  } catch (err) {
+    console.error("revoke session", err);
+    return fail(res, 500, "Could not revoke device", "db_error");
   }
 });
 

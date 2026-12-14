@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { fail } from "../lib/response.js";
+import { isAuthSessionActive } from "../lib/auth-sessions.js";
 
 export function signToken(payload, options = {}) {
   const secret = process.env.JWT_SECRET;
@@ -16,7 +17,7 @@ function readBearer(req) {
   return String(req.query?.access_token || req.query?.token || "").trim();
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const token = readBearer(req);
   if (!token) return fail(res, 401, "Sign in required", "unauthorized");
 
@@ -26,6 +27,17 @@ export function requireAuth(req, res, next) {
     const payload = jwt.verify(token, secret);
     if (payload.kind === "guest") {
       return fail(res, 403, "Registered account required", "guest_not_allowed");
+    }
+    // New logins carry jti — reject if revoked. Old JWTs without jti still work until expiry.
+    if (payload.jti) {
+      try {
+        const active = await isAuthSessionActive(payload.jti);
+        if (!active) {
+          return fail(res, 401, "Session ended — sign in again", "session_revoked");
+        }
+      } catch (err) {
+        console.warn("auth session check", String(err?.message || err).slice(0, 160));
+      }
     }
     req.user = payload;
     req.authKind = "user";

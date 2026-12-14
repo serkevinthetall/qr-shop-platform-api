@@ -21,6 +21,7 @@ let attributesJsonLongTextReady = false;
 let shopStoreStyleTextReady = false;
 let priceListsReady = false;
 let shopActivityReady = false;
+let authSessionReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -899,6 +900,35 @@ export async function ensureShopActivityTable() {
   }
 }
 
+/** Login devices — JWT jti rows for revoke. */
+export async function ensureAuthSessionTable() {
+  if (authSessionReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`AuthSession\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`userId\` VARCHAR(191) NOT NULL,
+        \`deviceLabel\` VARCHAR(255) NULL,
+        \`userAgent\` VARCHAR(500) NULL,
+        \`ip\` VARCHAR(64) NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`lastSeenAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`revokedAt\` DATETIME(3) NULL,
+        PRIMARY KEY (\`id\`),
+        KEY \`AuthSession_userId_revokedAt_idx\` (\`userId\`, \`revokedAt\`),
+        KEY \`AuthSession_lastSeenAt_idx\` (\`lastSeenAt\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    console.log("ensure-schema: ensured AuthSession");
+    authSessionReady = true;
+  } catch (err) {
+    console.warn(
+      "ensure-schema: AuthSession",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -923,5 +953,6 @@ export async function ensureSchemaPatches() {
     ensurePriceListsSchema().catch(() => {}),
     ensureOrderLinePriceMetaColumns().catch(() => {}),
     ensureShopActivityTable().catch(() => {}),
+    ensureAuthSessionTable().catch(() => {}),
   ]);
 }

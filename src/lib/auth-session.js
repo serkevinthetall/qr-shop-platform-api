@@ -34,13 +34,18 @@ export function issueSession(user, addresses = undefined, extras = {}) {
       role: user.role,
       shopId: user.shopId ?? undefined,
       name: user.name,
+      ...(extras.jti ? { jti: extras.jti } : {}),
       ...(extras.impersonatedBy
         ? { impersonatedBy: extras.impersonatedBy }
         : {}),
     },
     extras.expiresIn ? { expiresIn: extras.expiresIn } : {},
   );
-  return { token, user: publicUser(user, addresses ?? user.addresses) };
+  return {
+    token,
+    user: publicUser(user, addresses ?? user.addresses),
+    ...(extras.jti ? { sessionId: extras.jti } : {}),
+  };
 }
 
 /**
