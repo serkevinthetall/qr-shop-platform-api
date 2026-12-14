@@ -1707,4 +1707,69 @@ router.patch("/accounts/:userId/password", async (req, res) => {
   }
 });
 
+/**
+ * GET /api/admin/diagnostics/food-info-null
+ * Count Product rows with foodInfoJson NULL (Prisma P2032 / merchant db_error).
+ */
+router.get("/diagnostics/food-info-null", async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRawUnsafe(`
+      SELECT
+        p.\`shopId\` AS shopId,
+        s.\`name\` AS shopName,
+        s.\`slug\` AS shopSlug,
+        COUNT(*) AS nullCount
+      FROM \`Product\` p
+      LEFT JOIN \`Shop\` s ON s.\`id\` = p.\`shopId\`
+      WHERE p.\`foodInfoJson\` IS NULL
+      GROUP BY p.\`shopId\`, s.\`name\`, s.\`slug\`
+      ORDER BY nullCount DESC
+    `);
+    const totalRow = await prisma.$queryRawUnsafe(`
+      SELECT COUNT(*) AS total FROM \`Product\` WHERE \`foodInfoJson\` IS NULL
+    `);
+    const total = Number(totalRow?.[0]?.total ?? 0);
+    const byShop = (rows || []).map((r) => ({
+      shopId: r.shopId,
+      shopName: r.shopName || null,
+      shopSlug: r.shopSlug || null,
+      nullCount: Number(r.nullCount || 0),
+    }));
+    return ok(res, { total, byShop });
+  } catch (err) {
+    console.error("food-info-null diagnostic", err);
+    return fail(res, 500, "Diagnostic failed", "db_error", {
+      detail: String(err?.message || err).slice(0, 300),
+    });
+  }
+});
+
+/**
+ * POST /api/admin/diagnostics/food-info-null/backfill
+ * Set foodInfoJson = '{}' where NULL (fixes P2032 for all shops).
+ */
+router.post("/diagnostics/food-info-null/backfill", async (_req, res) => {
+  try {
+    const before = await prisma.$queryRawUnsafe(
+      `SELECT COUNT(*) AS total FROM \`Product\` WHERE \`foodInfoJson\` IS NULL`,
+    );
+    const updated = await prisma.$executeRawUnsafe(
+      `UPDATE \`Product\` SET \`foodInfoJson\` = '{}' WHERE \`foodInfoJson\` IS NULL`,
+    );
+    const after = await prisma.$queryRawUnsafe(
+      `SELECT COUNT(*) AS total FROM \`Product\` WHERE \`foodInfoJson\` IS NULL`,
+    );
+    return ok(res, {
+      before: Number(before?.[0]?.total ?? 0),
+      updated: Number(updated || 0),
+      after: Number(after?.[0]?.total ?? 0),
+    });
+  } catch (err) {
+    console.error("food-info-null backfill", err);
+    return fail(res, 500, "Backfill failed", "db_error", {
+      detail: String(err?.message || err).slice(0, 300),
+    });
+  }
+});
+
 export default router;
