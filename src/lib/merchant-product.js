@@ -806,11 +806,17 @@ export function productWriteData(body, { partial = false } = {}) {
           : partial
             ? undefined
             : true;
-    } else {
-      // Legacy single switch → website (own); mall/app stay off unless set
-      marketplace = false;
-      app = false;
+    } else if (typeof body.showOnWebsite === "boolean") {
+      /**
+       * Legacy showOnWebsite-only.
+       * Never force mall/app OFF on updates — that wiped Marketplace when
+       * clients saved foodInfo / other fields with only showOnWebsite set.
+       */
       own = body.showOnWebsite;
+      if (!partial) {
+        marketplace = false;
+        app = false;
+      }
     }
     /** Marketplace tile = mall + QR App — never leave the two flags diverged. */
     if (marketplace !== undefined || app !== undefined) {
@@ -829,7 +835,7 @@ export function productWriteData(body, { partial = false } = {}) {
       } else if (typeof body.showOnWebsite === "boolean") {
         set("showOnWebsite", body.showOnWebsite);
       }
-    } else {
+    } else if (marketplace !== undefined || app !== undefined || own !== undefined) {
       const m = marketplace !== undefined ? marketplace : false;
       const a = app !== undefined ? app : false;
       const o = own !== undefined ? own : true;
@@ -838,8 +844,9 @@ export function productWriteData(body, { partial = false } = {}) {
   }
 
   /**
-   * Published (`active`) = shop website.
-   * Marketplace / App flags are cleared when unpublished.
+   * Published (`active`) = Catalog / own page.
+   * Unpublish clears Marketplace. Publish must NOT clear Marketplace —
+   * only explicit sellOnMarketplace/App false (or Catalog-only shop) may.
    */
   if (typeof data.active === "boolean") {
     if (data.active) {

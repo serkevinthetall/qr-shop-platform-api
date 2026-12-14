@@ -508,13 +508,6 @@ router.put("/products/:id", async (req, res) => {
       } else if (data.showOnWebsite == null) {
         data.showOnWebsite = true;
       }
-      // Marketplace / App require published — strip if client sent channels without active
-      if (typeof data.sellOnMarketplace === "boolean" && !nextActive) {
-        data.sellOnMarketplace = false;
-      }
-      if (typeof data.sellOnApp === "boolean" && !nextActive) {
-        data.sellOnApp = false;
-      }
       /** Catalog only shops cannot list on Marketplace or App. */
       if (await shopIsCatalogOnly(shopId)) {
         data.sellOnMarketplace = false;
@@ -526,6 +519,13 @@ router.put("/products/:id", async (req, res) => {
         const onQr = data.sellOnMarketplace === true || data.sellOnApp === true;
         data.sellOnMarketplace = onQr;
         data.sellOnApp = onQr;
+      } else {
+        /**
+         * Channel flags omitted (e.g. foodInfo-only style body) — keep DB values.
+         * Do not invent sellOnMarketplace: false.
+         */
+        delete data.sellOnMarketplace;
+        delete data.sellOnApp;
       }
     }
 
