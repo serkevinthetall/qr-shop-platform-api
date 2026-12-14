@@ -4,13 +4,16 @@ import { foodInfoForMerchant, foodInfoWriteJson } from "./food-info.js";
 
 function isUnknownColumnError(err) {
   const msg = String(err?.message || err || "");
+  /**
+   * Do NOT match bare /description|foodInfoJson|sellWhenOutOfStock/ — Prisma
+   * error dumps often mention those field names while the real failure is
+   * something else (pool timeout, lock wait, P2025). That masked db_error as
+   * "Product update failed (unknown column)" for otherwise fine stock/channel PUTs.
+   */
   return (
     err?.code === "P2022" ||
     /unknown column/i.test(msg) ||
-    /does not exist in the current database/i.test(msg) ||
-    /foodInfoJson/i.test(msg) ||
-    /sellWhenOutOfStock/i.test(msg) ||
-    /description/i.test(msg)
+    /does not exist in the current database/i.test(msg)
   );
 }
 
@@ -374,9 +377,11 @@ export async function updateShopProduct(productId, data) {
     });
   }
 
+  let lastErr;
   try {
     return await run(data);
   } catch (err) {
+    lastErr = err;
     if (!isUnknownColumnError(err)) throw err;
   }
 
@@ -385,6 +390,7 @@ export async function updateShopProduct(productId, data) {
   try {
     return await run(data);
   } catch (err) {
+    lastErr = err;
     if (!isUnknownColumnError(err)) throw err;
   }
 
@@ -400,9 +406,84 @@ export async function updateShopProduct(productId, data) {
         dropped = true;
       }
     }
-    if (dropped) return run(rest);
+    if (dropped) {
+      try {
+        return await run(rest);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
   }
-  throw new Error("Product update failed (unknown column)");
+
+  /** Last resort: raw SET for scalar patches (avoids Prisma return-SELECT drift). */
+  try {
+    return await updateShopProductRaw(productId, data);
+  } catch (rawErr) {
+    const cause = lastErr || rawErr;
+    const detail = String(cause?.message || cause || "").slice(0, 400);
+    const err = new Error(`Product update failed: ${detail}`);
+    err.code = cause?.code;
+    err.meta = cause?.meta;
+    err.cause = cause;
+    throw err;
+  }
+}
+
+/** Scalar Product UPDATE via SQL when Prisma update path fails. */
+async function updateShopProductRaw(productId, data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("updateShopProductRaw: empty data");
+  }
+  const allow = new Set([
+    "name",
+    "priceKs",
+    "priceB2bKs",
+    "wholesaleMinQty",
+    "compareAtKs",
+    "compareAtB2bKs",
+    "costKs",
+    "stock",
+    "sellWhenOutOfStock",
+    "lowStockAlertEnabled",
+    "lowStockThreshold",
+    "categoryId",
+    "badge",
+    "imageUrl",
+    "barcode",
+    "uom",
+    "purchaseUom",
+    "uomFactor",
+    "templateId",
+    "attributesJson",
+    "foodInfoJson",
+    "active",
+    "showOnWebsite",
+    "sellOnMarketplace",
+    "sellOnApp",
+    "sellOnOwnPage",
+  ]);
+  const sets = [];
+  const vals = [];
+  for (const [key, val] of Object.entries(data)) {
+    if (!allow.has(key)) continue;
+    sets.push(`\`${key}\` = ?`);
+    vals.push(val);
+  }
+  if (!sets.length) throw new Error("updateShopProductRaw: no allowed fields");
+  sets.push("`updatedAt` = CURRENT_TIMESTAMP(3)");
+  vals.push(productId);
+  await prisma.$executeRawUnsafe(
+    `UPDATE \`Product\` SET ${sets.join(", ")} WHERE \`id\` = ?`,
+    ...vals,
+  );
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT * FROM \`Product\` WHERE \`id\` = ? LIMIT 1`,
+    productId,
+  );
+  if (!Array.isArray(rows) || !rows[0]) {
+    throw new Error("updateShopProductRaw: row missing after update");
+  }
+  return rows[0];
 }
 
 export function parseAttributes(raw) {
