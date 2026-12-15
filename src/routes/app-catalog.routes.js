@@ -47,6 +47,33 @@ import { loadPriceListStatesByShopIds } from "../lib/price-list.js";
 
 const router = Router();
 
+/**
+ * Mix shops on the App home feed so one merchant (e.g. Sample Shop demo)
+ * cannot fill the whole first page after a bulk update.
+ */
+function diversifyByShop(products, limit) {
+  if (!Array.isArray(products) || products.length <= 1 || limit <= 1) {
+    return products.slice(0, limit);
+  }
+  const buckets = new Map();
+  for (const p of products) {
+    const key = String(p.shopId || "_");
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(p);
+  }
+  if (buckets.size <= 1) return products.slice(0, limit);
+
+  const queues = [...buckets.values()];
+  const out = [];
+  let i = 0;
+  while (out.length < limit && queues.some((q) => q.length)) {
+    const q = queues[i % queues.length];
+    if (q.length) out.push(q.shift());
+    i += 1;
+  }
+  return out;
+}
+
 const appShopGate = {
   status: "approved",
   listed: true,
@@ -225,14 +252,22 @@ router.get("/", async (req, res) => {
       viewerPhoneForApp(req),
     ]);
 
-    /** Fetch a bit more than one page so retail-null (B2B-only) rows can be dropped. */
-    const fetchTake = Math.min(500, limit + 24);
+    /**
+     * Fetch a wider window when browsing all shops so we can interleave
+     * merchants (Sample Shop flood must not hide real shops on page 1).
+     * Shop-scoped lists stay simple skip/take.
+     */
+    const diversify = !shopId;
+    const fetchTake = diversify
+      ? Math.min(500, Math.max(limit * 4, limit + 48))
+      : Math.min(500, limit + 24);
+    const fetchSkip = diversify ? 0 : skip;
     const [totalRaw, products] = await Promise.all([
       countBuyerProductsSafe(where),
       findBuyerProducts({
         where,
         orderBy: { updatedAt: "desc" },
-        skip,
+        skip: fetchSkip,
         take: fetchTake,
       }),
     ]);
@@ -242,21 +277,26 @@ router.get("/", async (req, res) => {
       phone,
     );
 
-    const mapped = products
+    let mapped = products
       .map((p) =>
         toAppCatalogProduct(p, {
           wholesaleShopIds,
           priceListState: priceListByShop.get(p.shopId) || null,
         }),
       )
-      .filter(Boolean)
-      .slice(0, limit);
+      .filter(Boolean);
+
+    if (diversify) {
+      mapped = diversifyByShop(mapped, skip + limit).slice(skip, skip + limit);
+    } else {
+      mapped = mapped.slice(0, limit);
+    }
 
     return ok(res, mapped, {
       page,
       limit,
       total: totalRaw,
-      hasMore: skip + products.length < totalRaw,
+      hasMore: skip + mapped.length < totalRaw,
       channel: "app",
       pricing: wholesaleShopIds.size ? "mixed" : "retail",
     });

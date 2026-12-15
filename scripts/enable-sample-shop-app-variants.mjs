@@ -70,10 +70,21 @@ async function main() {
     byTmpl.get(tid).push(r);
   }
 
+  /** Only a few demo families — enabling all floods QR App home ahead of real shops. */
+  const KEEP_PREFIXES = [
+    "tmpl-yogurt-",
+    "tmpl-water-purified-",
+    "tmpl-rice-paw-san-",
+    "tmpl-instant-noodles-",
+  ];
+  const keepTid = (tid) =>
+    KEEP_PREFIXES.some((p) => String(tid).startsWith(p));
+
   let families = 0;
   let enabled = 0;
   for (const [tid, list] of byTmpl) {
     if (list.length < 2) continue;
+    if (!keepTid(tid)) continue;
     families += 1;
     const ids = list.map((r) => r.id);
     const res = await prisma.product.updateMany({

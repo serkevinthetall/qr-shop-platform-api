@@ -367,8 +367,9 @@ async function main() {
         active: true,
         showOnWebsite: true,
         sellOnOwnPage: true,
-        sellOnMarketplace: true,
-        sellOnApp: true,
+        /** Off by default — use enable/trim scripts so Sample Shop does not flood App home. */
+        sellOnMarketplace: false,
+        sellOnApp: false,
         lowStockAlertEnabled: true,
         lowStockThreshold: 10,
       });
