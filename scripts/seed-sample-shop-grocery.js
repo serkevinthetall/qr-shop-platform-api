@@ -367,8 +367,8 @@ async function main() {
         active: true,
         showOnWebsite: true,
         sellOnOwnPage: true,
-        sellOnMarketplace: false,
-        sellOnApp: false,
+        sellOnMarketplace: true,
+        sellOnApp: true,
         lowStockAlertEnabled: true,
         lowStockThreshold: 10,
       });

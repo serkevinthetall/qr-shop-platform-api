@@ -187,6 +187,15 @@ export function toAppCatalogProduct(p, viewer = {}) {
     badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
     promotion,
     templateId: p.templateId ? String(p.templateId) : undefined,
+    /** Buyer option chips (size / pack / …) — same field as Marketplace mall. */
+    attributes:
+      attributes && Object.keys(attributes).length
+        ? Object.fromEntries(
+            Object.entries(attributes).filter(
+              ([k, v]) => !String(k).startsWith("__") && v != null && String(v).trim(),
+            ),
+          )
+        : undefined,
     imageUrl: p.imageUrl ?? "",
     stock,
     sellWhenOutOfStock: sellWhenOutOfStockOf(p),
