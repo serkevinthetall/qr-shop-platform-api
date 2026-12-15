@@ -57,6 +57,8 @@ const __apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 
 const app = express();
 app.disable("x-powered-by");
+/** Real client IP behind Hostinger / nginx (Admin login rate limit). */
+app.set("trust proxy", 1);
 app.use(
   helmet({
     contentSecurityPolicy: false,

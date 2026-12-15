@@ -18,6 +18,13 @@ import {
   sendBuyerWelcomeEmail,
   sendMerchantRegistrationEmails,
 } from "../lib/account-mail.js";
+import {
+  checkAdminLoginRateLimit,
+  clearAdminLoginFailures,
+  isAdminLoginRole,
+  recordAdminLoginAttempt,
+  recordAdminLoginFailure,
+} from "../lib/login-rate-limit.js";
 
 const router = Router();
 
@@ -96,6 +103,18 @@ router.post("/login", async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) return fail(res, 400, "Enter login and password");
 
+    const adminGate = isAdminLoginRole(parsed.data.role);
+    if (adminGate) {
+      const limited = checkAdminLoginRateLimit(req, parsed.data.login);
+      if (!limited.ok) {
+        res.setHeader("Retry-After", String(limited.retryAfterSec));
+        return fail(res, 429, limited.message, "rate_limited", {
+          retryAfterSec: limited.retryAfterSec,
+        });
+      }
+      recordAdminLoginAttempt(req);
+    }
+
     const { email, phone } = normalizeLogin(parsed.data.login);
     const user = await prisma.user.findFirst({
       where: {
@@ -106,10 +125,12 @@ router.post("/login", async (req, res) => {
       },
     });
     if (!user || user.active === false) {
+      if (adminGate) recordAdminLoginFailure(parsed.data.login);
       return fail(res, 401, "Invalid login or password");
     }
 
     if (!roleAllowed(parsed.data.role, user.role)) {
+      if (adminGate) recordAdminLoginFailure(parsed.data.login);
       return fail(
         res,
         403,
@@ -120,6 +141,7 @@ router.post("/login", async (req, res) => {
 
     const match = await bcrypt.compare(parsed.data.password, user.passwordHash);
     if (!match) {
+      if (adminGate) recordAdminLoginFailure(parsed.data.login);
       /** Wrong password + never unlocked for App login → one-time identity. */
       if (user.role === "buyer" && user.passwordLoginEnabled === false) {
         return fail(
@@ -140,6 +162,8 @@ router.post("/login", async (req, res) => {
       });
       user.passwordLoginEnabled = true;
     }
+
+    if (adminGate) clearAdminLoginFailures(parsed.data.login);
 
     let jti;
     try {
