@@ -147,6 +147,18 @@ router.post("/pos/charge", async (req, res) => {
       console.warn("pos stock move", e);
     }
 
+    try {
+      const { recordOrderStageEvent } = await import("../lib/order-stage-events.js");
+      await recordOrderStageEvent({
+        orderId: order.id,
+        stage: "completed",
+        actorType: "merchant",
+        at: order.createdAt instanceof Date ? order.createdAt : new Date(),
+      });
+    } catch (e) {
+      console.warn("pos stage event", e);
+    }
+
     void import("../lib/shop-activity.js")
       .then(async ({ logShopActivity }) => {
         const shop = await prisma.shop.findUnique({

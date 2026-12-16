@@ -46,6 +46,10 @@ import {
   shouldStockOutForStage,
   withNormalizedStage,
 } from "../lib/order-stage.js";
+import {
+  recordOrderStageEvent,
+  withStageEvents,
+} from "../lib/order-stage-events.js";
 
 /** Parse `STOCK:productId|name|available` (or legacy `STOCK:name|available`). */
 function respondStockError(res, errMessage) {
@@ -685,6 +689,13 @@ async function createOrderPayload(
     console.warn("order create stock move", e);
   }
 
+  void recordOrderStageEvent({
+    orderId: order.id,
+    stage: order.stage || "request",
+    actorType: "buyer",
+    at: order.createdAt instanceof Date ? order.createdAt : new Date(),
+  });
+
   publishOrderEvent(order, "created");
   notifyShopNewOrder(order);
   notifyBuyerOrderPlaced({
@@ -1168,7 +1179,8 @@ router.get("/:id", requireUserOrGuest, async (req, res) => {
       });
     }
 
-    return ok(res, withNormalizedStage(order));
+    const payload = await withStageEvents(withNormalizedStage(order));
+    return ok(res, payload);
   } catch (err) {
     console.error("get order", err);
     return fail(res, 500, "Could not load order", "db_error");
@@ -1243,6 +1255,23 @@ router.patch(
       include: { lines: true, shop: { select: { name: true } } },
     });
 
+    const prevStage = normalizeOrderStage(order.stage);
+    const nextStage = normalizeOrderStage(updated.stage);
+    if (nextStage !== prevStage) {
+      const actorType =
+        req.user.role === "admin" || req.user.role === "super_admin"
+          ? "admin"
+          : req.user.role === "staff"
+            ? "staff"
+            : "merchant";
+      await recordOrderStageEvent({
+        orderId: updated.id,
+        stage: nextStage,
+        actorType,
+        at: updated.updatedAt instanceof Date ? updated.updatedAt : new Date(),
+      });
+    }
+
     /** Stock OUT when order leaves approved into out/ready/complete — not on Approve alone */
     const shouldOut =
       shouldStockOutForStage(updated.stage, action) ||
@@ -1297,7 +1326,8 @@ router.patch(
     }
 
     publishOrderEvent(updated, "updated");
-    return ok(res, withNormalizedStage(updated));
+    const payload = await withStageEvents(withNormalizedStage(updated));
+    return ok(res, payload);
   },
 );
 

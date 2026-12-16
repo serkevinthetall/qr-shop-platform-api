@@ -22,6 +22,7 @@ let shopStoreStyleTextReady = false;
 let priceListsReady = false;
 let shopActivityReady = false;
 let authSessionReady = false;
+let orderStageEventsReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -900,6 +901,35 @@ export async function ensureShopActivityTable() {
   }
 }
 
+/** Per-stage timestamps for Merchant order timeline. */
+export async function ensureOrderStageEventsTable() {
+  if (orderStageEventsReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`OrderStageEvent\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`orderId\` VARCHAR(191) NOT NULL,
+        \`stage\` VARCHAR(32) NOT NULL,
+        \`actorType\` VARCHAR(16) NULL,
+        \`at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`OrderStageEvent_orderId_at_idx\` (\`orderId\`, \`at\`),
+        KEY \`OrderStageEvent_orderId_stage_idx\` (\`orderId\`, \`stage\`),
+        CONSTRAINT \`OrderStageEvent_orderId_fkey\`
+          FOREIGN KEY (\`orderId\`) REFERENCES \`Order\`(\`id\`)
+          ON DELETE CASCADE ON UPDATE CASCADE
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    console.log("ensure-schema: ensured OrderStageEvent");
+    orderStageEventsReady = true;
+  } catch (err) {
+    console.warn(
+      "ensure-schema: OrderStageEvent",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+}
+
 /** Login devices — JWT jti rows for revoke. */
 export async function ensureAuthSessionTable() {
   if (authSessionReady) return;
@@ -954,5 +984,6 @@ export async function ensureSchemaPatches() {
     ensureOrderLinePriceMetaColumns().catch(() => {}),
     ensureShopActivityTable().catch(() => {}),
     ensureAuthSessionTable().catch(() => {}),
+    ensureOrderStageEventsTable().catch(() => {}),
   ]);
 }

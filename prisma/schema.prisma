@@ -507,12 +507,31 @@ model Order {
   updatedAt       DateTime         @updatedAt
 
   lines           OrderLine[]
+  stageEvents     OrderStageEvent[]
 
   @@index([shopId, stage])
   @@index([buyerPhone])
   @@index([channel])
   @@index([townshipId])
   @@index([code])
+}
+
+/**
+ * Append-only history of order stage changes for Merchant timeline
+ * (placed / confirmed / out or ready / completed).
+ */
+model OrderStageEvent {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /** Normalized pipeline stage (request, approved, …). */
+  stage      String   @db.VarChar(32)
+  /** merchant | staff | admin | system | buyer */
+  actorType  String?  @db.VarChar(16)
+  at         DateTime @default(now())
+
+  @@index([orderId, at])
+  @@index([orderId, stage])
 }
 
 /** Atomic counters for short order codes (d… / p…). */
