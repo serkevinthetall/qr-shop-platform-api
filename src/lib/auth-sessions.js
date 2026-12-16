@@ -46,26 +46,73 @@ export async function createAuthSession(req, userId, clientLabel) {
   return { id, deviceLabel };
 }
 
-/** True if session exists and is not revoked. Missing table / missing row = false. */
-export async function isAuthSessionActive(jti) {
-  if (!jti) return false;
+/**
+ * Lookup JWT jti in AuthSession.
+ * - active: row exists, not revoked
+ * - revoked: row exists with revokedAt
+ * - missing: no row (never treat as logout — heal or fail-open)
+ */
+export async function getAuthSessionStatus(jti) {
+  if (!jti) return "missing";
   await ensureAuthSessionTable();
   const rows = await prisma.$queryRawUnsafe(
     `SELECT \`revokedAt\` FROM \`AuthSession\` WHERE \`id\` = ? LIMIT 1`,
     String(jti),
   );
-  if (!Array.isArray(rows) || rows.length === 0) return false;
-  return rows[0].revokedAt == null;
+  if (!Array.isArray(rows) || rows.length === 0) return "missing";
+  return rows[0].revokedAt == null ? "active" : "revoked";
 }
+
+/** @deprecated prefer getAuthSessionStatus — missing row is not "inactive". */
+export async function isAuthSessionActive(jti) {
+  return (await getAuthSessionStatus(jti)) === "active";
+}
+
+/**
+ * Re-insert a lost AuthSession row for a still-valid JWT jti.
+ * Prevents mid-work kickouts after DB restore / table recreate.
+ */
+export async function healAuthSession(req, jti, userId) {
+  if (!jti || !userId) return;
+  await ensureAuthSessionTable();
+  const ua = String(req?.headers?.["user-agent"] || "").slice(0, 500) || null;
+  const ip = req ? clientIp(req) : null;
+  const deviceLabel = req
+    ? deviceLabelFromRequest(req)
+    : "Restored session";
+  const now = new Date();
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO \`AuthSession\`
+      (\`id\`, \`userId\`, \`deviceLabel\`, \`userAgent\`, \`ip\`, \`createdAt\`, \`lastSeenAt\`, \`revokedAt\`)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+     ON DUPLICATE KEY UPDATE
+       \`revokedAt\` = IF(\`revokedAt\` IS NULL, \`revokedAt\`, NULL),
+       \`lastSeenAt\` = VALUES(\`lastSeenAt\`)`,
+    String(jti),
+    String(userId),
+    deviceLabel,
+    ua,
+    ip,
+    now,
+    now,
+  );
+}
+
+const touchThrottle = new Map();
 
 export async function touchAuthSession(jti) {
   if (!jti) return;
+  const key = String(jti);
+  const now = Date.now();
+  const last = touchThrottle.get(key) || 0;
+  if (now - last < 60_000) return;
+  touchThrottle.set(key, now);
   try {
     await ensureAuthSessionTable();
     await prisma.$executeRawUnsafe(
       `UPDATE \`AuthSession\` SET \`lastSeenAt\` = CURRENT_TIMESTAMP(3)
        WHERE \`id\` = ? AND \`revokedAt\` IS NULL`,
-      String(jti),
+      key,
     );
   } catch {
     /* ignore */

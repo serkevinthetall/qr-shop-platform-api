@@ -73,6 +73,17 @@ curl -s -H "x-health-key: $HEALTH_DIAGNOSTICS_KEY" https://api.qrshopmyanmar.com
 curl -s -H "x-health-key: $HEALTH_DIAGNOSTICS_KEY" https://api-preview.qrshopmyanmar.com/health
 ```
 
+## 504 / proxy timeouts (Merchant mid-save)
+
+If merchants see **504 Gateway Timeout** while saving products or uploading photos, the Hostinger reverse proxy cut the request before Node finished. The Merchant app now keeps the login and shows a retry message (504 is not a session expiry).
+
+On the Hostinger Node / nginx (or LiteSpeed) proxy for `api.qrshopmyanmar.com`, raise read timeouts when possible, e.g.:
+
+- `proxy_read_timeout 120s;`
+- `proxy_send_timeout 120s;`
+
+Node itself listens with a 120s socket timeout after this deploy.
+
 ## After deploy
 
 1. `GET /health` → `status: "ok"` on that stage’s host

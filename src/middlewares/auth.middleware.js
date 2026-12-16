@@ -1,6 +1,10 @@
 import jwt from "jsonwebtoken";
 import { fail } from "../lib/response.js";
-import { isAuthSessionActive } from "../lib/auth-sessions.js";
+import {
+  getAuthSessionStatus,
+  healAuthSession,
+  touchAuthSession,
+} from "../lib/auth-sessions.js";
 
 export function signToken(payload, options = {}) {
   const secret = process.env.JWT_SECRET;
@@ -28,12 +32,25 @@ export async function requireAuth(req, res, next) {
     if (payload.kind === "guest") {
       return fail(res, 403, "Registered account required", "guest_not_allowed");
     }
-    // New logins carry jti — reject if revoked. Old JWTs without jti still work until expiry.
+    // New logins carry jti — only kick when the device was explicitly revoked.
+    // Missing AuthSession row: heal (or fail-open) so DB glitches do not wipe mid-work.
     if (payload.jti) {
       try {
-        const active = await isAuthSessionActive(payload.jti);
-        if (!active) {
+        const status = await getAuthSessionStatus(payload.jti);
+        if (status === "revoked") {
           return fail(res, 401, "Session ended — sign in again", "session_revoked");
+        }
+        if (status === "missing" && payload.sub) {
+          try {
+            await healAuthSession(req, payload.jti, payload.sub);
+          } catch (healErr) {
+            console.warn(
+              "auth session heal",
+              String(healErr?.message || healErr).slice(0, 160),
+            );
+          }
+        } else if (status === "active") {
+          void touchAuthSession(payload.jti);
         }
       } catch (err) {
         console.warn("auth session check", String(err?.message || err).slice(0, 160));

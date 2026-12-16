@@ -295,13 +295,17 @@ app.use((err, _req, res, _next) => {
 const port = Number(process.env.PORT) || 4100;
 
 if (!process.env.VERCEL && process.env.NODE_ENV !== "test") {
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`QR Shop Platform API → http://localhost:${port}`);
     console.log(`GET  http://localhost:${port}/health`);
     console.log(`POST http://localhost:${port}/api/auth/login`);
     console.log(`Storage → disk ${uploadsRoot()}`);
     void ensureSchemaPatches();
   });
+  /** Hostinger / nginx often cuts at 60s — keep Node sockets alive longer for uploads/saves. */
+  server.setTimeout(120_000);
+  server.headersTimeout = 125_000;
+  server.requestTimeout = 120_000;
 } else {
   void ensureSchemaPatches();
 }
