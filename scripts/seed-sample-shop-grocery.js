@@ -367,9 +367,9 @@ async function main() {
         active: true,
         showOnWebsite: true,
         sellOnOwnPage: true,
-        /** Off by default — use enable/trim scripts so Sample Shop does not flood App home. */
-        sellOnMarketplace: false,
-        sellOnApp: false,
+        /** Public mall + QR App — Sample Shop is the demo catalog (recover with enable-sample-shop-marketplace.js). */
+        sellOnMarketplace: true,
+        sellOnApp: true,
         lowStockAlertEnabled: true,
         lowStockThreshold: 10,
       });
