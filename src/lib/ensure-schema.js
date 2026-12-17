@@ -23,6 +23,7 @@ let priceListsReady = false;
 let shopActivityReady = false;
 let authSessionReady = false;
 let orderStageEventsReady = false;
+let customerActivityJsonReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -901,6 +902,50 @@ export async function ensureShopActivityTable() {
   }
 }
 
+/**
+ * Per-shop customer activity thresholds (Merchant Customers bands).
+ * Hostinger may lack prisma db push.
+ */
+export async function ensureCustomerActivityJsonColumn() {
+  if (customerActivityJsonReady) return;
+  const defaultJson = '{"activeMaxDays":7,"followUpMaxDays":30}';
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Shop\`
+      ADD COLUMN \`customerActivityJson\` TEXT NOT NULL
+      DEFAULT '${defaultJson}'
+    `);
+    console.log("ensure-schema: added Shop.customerActivityJson");
+  } catch (err) {
+    if (isDupColumn(err)) {
+      /* already migrated */
+    } else {
+      try {
+        await prisma.$executeRawUnsafe(`
+          ALTER TABLE \`Shop\`
+          ADD COLUMN \`customerActivityJson\` TEXT NULL
+        `);
+        await prisma.$executeRawUnsafe(`
+          UPDATE \`Shop\`
+          SET \`customerActivityJson\` = ?
+          WHERE \`customerActivityJson\` IS NULL OR \`customerActivityJson\` = ''
+        `, defaultJson);
+        console.log(
+          "ensure-schema: added Shop.customerActivityJson (nullable fallback)",
+        );
+      } catch (err2) {
+        if (!isDupColumn(err2)) {
+          console.warn(
+            "ensure-schema: customerActivityJson",
+            String(err2?.message || err2).slice(0, 240),
+          );
+        }
+      }
+    }
+  }
+  customerActivityJsonReady = true;
+}
+
 /** Per-stage timestamps for Merchant order timeline. */
 export async function ensureOrderStageEventsTable() {
   if (orderStageEventsReady) return;
@@ -985,5 +1030,6 @@ export async function ensureSchemaPatches() {
     ensureShopActivityTable().catch(() => {}),
     ensureAuthSessionTable().catch(() => {}),
     ensureOrderStageEventsTable().catch(() => {}),
+    ensureCustomerActivityJsonColumn().catch(() => {}),
   ]);
 }

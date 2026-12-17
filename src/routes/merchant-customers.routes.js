@@ -8,7 +8,13 @@ import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { normalizePhone } from "../lib/phone.js";
 import {
+  assertCustomerActivityInput,
+  customerActivityToJson,
+  DEFAULT_CUSTOMER_ACTIVITY,
+} from "../lib/customer-activity.js";
+import {
   findRegisteredBuyerByContact,
+  getShopCustomerActivityRules,
   isRegisteredBuyer,
   listCustomerOrders,
   listCustomers,
@@ -38,16 +44,88 @@ router.get("/customers", async (req, res) => {
   if (!shopId) return;
   try {
     const type = String(req.query.type || "all");
-    const rows = await listCustomers({
-      shopId,
-      type: ["one_time", "registered", "all"].includes(type) ? type : "all",
-      from: parseDate(req.query.from),
-      to: parseDate(req.query.to),
-    });
-    return ok(res, rows);
+    const [rows, activityRules] = await Promise.all([
+      listCustomers({
+        shopId,
+        type: ["one_time", "registered", "all"].includes(type) ? type : "all",
+        from: parseDate(req.query.from),
+        to: parseDate(req.query.to),
+      }),
+      getShopCustomerActivityRules(shopId),
+    ]);
+    return ok(res, { customers: rows, activityRules });
   } catch (err) {
     console.error("merchant customers", err);
     return fail(res, 500, "Could not load customers", "db_error");
+  }
+});
+
+/** GET /api/merchant/customers/activity-rules */
+router.get("/customers/activity-rules", async (req, res) => {
+  const shopId = shopIdOrFail(req, res);
+  if (!shopId) return;
+  try {
+    const activityRules = await getShopCustomerActivityRules(shopId);
+    return ok(res, activityRules);
+  } catch (err) {
+    console.error("merchant customer activity-rules get", err);
+    return fail(res, 500, "Could not load activity rules", "db_error");
+  }
+});
+
+const activityRulesSchema = z.object({
+  activeMaxDays: z.number().optional(),
+  followUpMaxDays: z.number().optional(),
+  restoreDefaults: z.boolean().optional(),
+});
+
+/**
+ * PATCH /api/merchant/customers/activity-rules
+ * Shop owner only — staff can view statuses but not edit thresholds.
+ */
+router.patch("/customers/activity-rules", async (req, res) => {
+  const shopId = shopIdOrFail(req, res);
+  if (!shopId) return;
+  if (req.user.role === "staff") {
+    return fail(res, 403, "Shop owner only");
+  }
+  const parsed = activityRulesSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return fail(res, 400, "Invalid activity rules");
+  }
+
+  let next;
+  try {
+    if (parsed.data.restoreDefaults) {
+      next = { ...DEFAULT_CUSTOMER_ACTIVITY };
+    } else {
+      next = assertCustomerActivityInput({
+        activeMaxDays: parsed.data.activeMaxDays,
+        followUpMaxDays: parsed.data.followUpMaxDays,
+      });
+    }
+  } catch (err) {
+    return fail(res, 400, err?.message || "Invalid activity rules");
+  }
+
+  try {
+    const json = customerActivityToJson(next);
+    try {
+      await prisma.shop.update({
+        where: { id: shopId },
+        data: { customerActivityJson: json },
+      });
+    } catch {
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`Shop\` SET \`customerActivityJson\` = ? WHERE \`id\` = ?`,
+        json,
+        shopId,
+      );
+    }
+    return ok(res, next);
+  } catch (err) {
+    console.error("merchant customer activity-rules patch", err);
+    return fail(res, 500, "Could not save activity rules", "db_error");
   }
 });
 

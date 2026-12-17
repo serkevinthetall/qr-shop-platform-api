@@ -4,6 +4,12 @@
  */
 import { prisma } from "./prisma.js";
 import { normalizePhone } from "./phone.js";
+import {
+  classifyActivity,
+  daysSince,
+  DEFAULT_CUSTOMER_ACTIVITY,
+  parseCustomerActivity,
+} from "./customer-activity.js";
 
 export function isRegisteredBuyer(user) {
   return (
@@ -28,6 +34,8 @@ function emptyAgg(seed = {}) {
     orderCount: 0,
     totalSpentKs: 0,
     lastOrderAt: null,
+    /** Last completed order — used for activity bands. */
+    lastCompletedAt: null,
     firstSeenAt: null,
     wholesaleAllowed: false,
     priceListId: null,
@@ -47,6 +55,15 @@ function touchDates(row, iso) {
   }
   if (!row.firstSeenAt || t < new Date(row.firstSeenAt).getTime()) {
     row.firstSeenAt = iso;
+  }
+}
+
+function touchCompleted(row, iso) {
+  if (!iso) return;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return;
+  if (!row.lastCompletedAt || t > new Date(row.lastCompletedAt).getTime()) {
+    row.lastCompletedAt = iso;
   }
 }
 
@@ -95,6 +112,21 @@ export async function listCustomers(opts = {}) {
       : {}),
   };
 
+  async function loadShops() {
+    const where = shopId ? { id: shopId } : {};
+    try {
+      return await prisma.shop.findMany({
+        where,
+        select: { id: true, name: true, customerActivityJson: true },
+      });
+    } catch {
+      return prisma.shop.findMany({
+        where,
+        select: { id: true, name: true },
+      });
+    }
+  }
+
   const [orders, accessRows, shops] = await Promise.all([
     prisma.order.findMany({
       where: orderWhere,
@@ -105,6 +137,7 @@ export async function listCustomers(opts = {}) {
         buyerName: true,
         buyerPhone: true,
         totalKs: true,
+        stage: true,
         createdAt: true,
         buyer: {
           select: {
@@ -124,15 +157,17 @@ export async function listCustomers(opts = {}) {
       where: shopId ? { shopId } : {},
       orderBy: { updatedAt: "desc" },
     }),
-    shopId
-      ? prisma.shop.findMany({
-          where: { id: shopId },
-          select: { id: true, name: true },
-        })
-      : prisma.shop.findMany({ select: { id: true, name: true } }),
+    loadShops(),
   ]);
 
   const shopNameById = new Map(shops.map((s) => [s.id, s.name]));
+  const activityRulesByShop = new Map(
+    shops.map((s) => [s.id, parseCustomerActivity(s.customerActivityJson)]),
+  );
+  /** Single-shop list: prefer that shop’s rules; admin all-shops uses defaults. */
+  const defaultRulesForList = shopId
+    ? activityRulesByShop.get(shopId) || { ...DEFAULT_CUSTOMER_ACTIVITY }
+    : { ...DEFAULT_CUSTOMER_ACTIVITY };
   /** key = `${shopId}|${phone}` */
   const map = new Map();
 
@@ -216,7 +251,11 @@ export async function listCustomers(opts = {}) {
     if (buyer?.email) row.email = buyer.email;
     if (buyer?.id) row.buyerId = buyer.id;
     row.type = type;
-    touchDates(row, o.createdAt?.toISOString?.() || o.createdAt);
+    const createdIso = o.createdAt?.toISOString?.() || o.createdAt;
+    touchDates(row, createdIso);
+    if (String(o.stage || "") === "completed") {
+      touchCompleted(row, createdIso);
+    }
   }
 
   for (const a of accessRows) {
@@ -368,6 +407,17 @@ export async function listCustomers(opts = {}) {
     list = list.filter((r) => r.type === typeFilter);
   }
 
+  const now = new Date();
+  for (const row of list) {
+    const rules =
+      (row.shopId && activityRulesByShop.get(row.shopId)) ||
+      defaultRulesForList;
+    const lastCompletedAt = row.lastCompletedAt || null;
+    row.lastCompletedAt = lastCompletedAt;
+    row.daysSincePurchase = daysSince(lastCompletedAt, now);
+    row.activityStatus = classifyActivity(lastCompletedAt, rules, now);
+  }
+
   list.sort((a, b) => {
     const ta = a.lastOrderAt ? new Date(a.lastOrderAt).getTime() : 0;
     const tb = b.lastOrderAt ? new Date(b.lastOrderAt).getTime() : 0;
@@ -375,6 +425,23 @@ export async function listCustomers(opts = {}) {
   });
 
   return list;
+}
+
+/**
+ * Load activity rules for one shop (defaults when missing).
+ * @param {string} shopId
+ */
+export async function getShopCustomerActivityRules(shopId) {
+  if (!shopId) return { ...DEFAULT_CUSTOMER_ACTIVITY };
+  try {
+    const shop = await prisma.shop.findUnique({
+      where: { id: shopId },
+      select: { customerActivityJson: true },
+    });
+    return parseCustomerActivity(shop?.customerActivityJson);
+  } catch {
+    return { ...DEFAULT_CUSTOMER_ACTIVITY };
+  }
 }
 
 /**

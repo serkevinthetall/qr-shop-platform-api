@@ -182,6 +182,12 @@ model Shop {
   /** Opening hours for About: { enabled, days: { mon…sun: { closed, open, close } } } */
   openingHoursJson String  @default("{}") @db.Text
   /**
+   * Per-shop customer activity bands (Merchant Customers).
+   * { activeMaxDays, followUpMaxDays } — Active ≤ active; Follow-up ≤ followUp; else Inactive.
+   * Defaults: 7 / 30 (0–7 / 8–30 / 30+).
+   */
+  customerActivityJson String @default("{\"activeMaxDays\":7,\"followUpMaxDays\":30}") @db.Text
+  /**
    * Platform subscription (Admin + Merchant synced).
    * plan: trial | premium · status: none | active | due | canceled
    * Approved shops = premium + active; subSignedUpAt = join (= period start).
