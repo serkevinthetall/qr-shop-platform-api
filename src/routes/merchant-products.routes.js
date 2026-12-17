@@ -221,7 +221,16 @@ router.get("/products", async (req, res) => {
     if (!lowStock) return ok(res, mapped);
     return ok(
       res,
-      mapped.filter((p) => p.stock <= (p.lowStockThreshold ?? 5)),
+      mapped.filter((p) => {
+        if (p.lowStockAlertEnabled !== true) return false;
+        const stock = Math.max(0, Math.floor(Number(p.stock) || 0));
+        if (stock <= 0) return false;
+        const threshold = Math.max(
+          0,
+          Math.floor(Number(p.lowStockThreshold) || 5),
+        );
+        return stock <= threshold;
+      }),
     );
   } catch (err) {
     console.error("merchant products list", err);

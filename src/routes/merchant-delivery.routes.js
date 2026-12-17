@@ -207,13 +207,9 @@ router.put("/delivery", async (req, res) => {
       where: { shopId },
       create: {
         shopId,
-        deliveryEnabled:
-          parsed.data.deliveryEnabled ??
-          (Array.isArray(nextZones) && nextZones.length > 0),
-        pickupEnabled: parsed.data.pickupEnabled ?? true,
-        expressEnabled:
-          parsed.data.expressEnabled ??
-          (Array.isArray(nextExpress) && nextExpress.length > 0),
+        deliveryEnabled: parsed.data.deliveryEnabled === true,
+        pickupEnabled: parsed.data.pickupEnabled !== false,
+        expressEnabled: parsed.data.expressEnabled === true,
         expressFeeKs: expressFeeKs ?? 0,
         zonesJson: zonesJson ?? packZonesJson([], []),
       },
@@ -232,30 +228,7 @@ router.put("/delivery", async (req, res) => {
       },
     });
 
-    if (
-      zonesJson != null &&
-      nextZones.length > 0 &&
-      parsed.data.deliveryEnabled === undefined &&
-      !existing?.deliveryEnabled
-    ) {
-      await prisma.shopDelivery.update({
-        where: { shopId },
-        data: { deliveryEnabled: true },
-      });
-      next.deliveryEnabled = true;
-    }
-    if (
-      zonesJson != null &&
-      nextExpress.length > 0 &&
-      parsed.data.expressEnabled === undefined &&
-      !existing?.expressEnabled
-    ) {
-      await prisma.shopDelivery.update({
-        where: { shopId },
-        data: { expressEnabled: true },
-      });
-      next.expressEnabled = true;
-    }
+    /** Toggles are authoritative — never auto-flip delivery/express On when zones change. */
 
     const packed = unpackZonesJson(next.zonesJson);
     const zones = await enrichZones(packed.zones);

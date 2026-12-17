@@ -908,7 +908,8 @@ export async function ensureShopActivityTable() {
  */
 export async function ensureCustomerActivityJsonColumn() {
   if (customerActivityJsonReady) return;
-  const defaultJson = '{"activeMaxDays":7,"followUpMaxDays":30}';
+  const defaultJson =
+    '{"activeMaxDays":7,"followUpMaxDays":30,"inactiveAfterDays":90}';
   try {
     await prisma.$executeRawUnsafe(`
       ALTER TABLE \`Shop\`

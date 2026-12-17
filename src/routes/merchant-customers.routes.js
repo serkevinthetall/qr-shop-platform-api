@@ -76,6 +76,7 @@ router.get("/customers/activity-rules", async (req, res) => {
 const activityRulesSchema = z.object({
   activeMaxDays: z.number().optional(),
   followUpMaxDays: z.number().optional(),
+  inactiveAfterDays: z.number().optional(),
   restoreDefaults: z.boolean().optional(),
 });
 
@@ -102,6 +103,7 @@ router.patch("/customers/activity-rules", async (req, res) => {
       next = assertCustomerActivityInput({
         activeMaxDays: parsed.data.activeMaxDays,
         followUpMaxDays: parsed.data.followUpMaxDays,
+        inactiveAfterDays: parsed.data.inactiveAfterDays,
       });
     }
   } catch (err) {

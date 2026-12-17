@@ -197,10 +197,15 @@ router.get("/overview", async (req, res) => {
     if (!shop) return fail(res, 404, "Shop not found");
 
     const lowStock = lowStockCandidates
-      .filter(
-        (p) =>
-          p.stock <= Math.max(0, Math.floor(Number(p.lowStockThreshold) || 5)),
-      )
+      .filter((p) => {
+        const stock = Math.max(0, Math.floor(Number(p.stock) || 0));
+        if (stock <= 0) return false;
+        const threshold = Math.max(
+          0,
+          Math.floor(Number(p.lowStockThreshold) || 5),
+        );
+        return stock <= threshold;
+      })
       .slice(0, 10);
 
     const todaySalesKs = todayOrders.reduce((s, o) => s + (o.totalKs || 0), 0);
