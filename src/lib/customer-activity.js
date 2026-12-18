@@ -1,12 +1,13 @@
 /**
  * Per-shop customer activity bands (Active / Follow-up / Inactive).
- * Status is computed on read from last completed order + shop thresholds.
+ * Status is computed on read from last non-cancelled order + shop thresholds.
  *
- * Active (Within):    days ≤ activeMaxDays
- * Follow-up (Within): activeMaxDays < days ≤ followUpMaxDays
- * Inactive (Over):    days > inactiveAfterDays (or never completed)
+ * Active (Has purchase): days ≤ activeMaxDays (recent order)
+ * Follow-up (Chase):     activeMaxDays < days ≤ followUpMaxDays
+ * Inactive (Over):       days > followUpMaxDays (or never ordered)
  *
- * Between followUp and inactiveAfter the badge stays Follow-up (quiet but not red yet).
+ * inactiveAfterDays stays in saved rules (must be > followUp) for the UI picker;
+ * red Inactive starts as soon as the Follow-up window ends.
  * Require active < followUp < inactiveAfter.
  */
 
@@ -130,10 +131,6 @@ export function classifyActivity(lastCompletedAt, rules, now = new Date()) {
   if (days == null) return "inactive";
   const r = normalizeCustomerActivity(rules);
   if (days <= r.activeMaxDays) return "active";
-  /**
-   * Follow-up Within ends at followUpMaxDays for “due now” urgency, but the
-   * red Inactive Over line is later — stay Follow-up until inactiveAfterDays.
-   */
-  if (days <= r.inactiveAfterDays) return "follow_up";
+  if (days <= r.followUpMaxDays) return "follow_up";
   return "inactive";
 }

@@ -34,7 +34,10 @@ function emptyAgg(seed = {}) {
     orderCount: 0,
     totalSpentKs: 0,
     lastOrderAt: null,
-    /** Last completed order — used for activity bands. */
+    /**
+     * Last non-cancelled order — drives Active / Follow-up / Inactive.
+     * (Named lastCompletedAt for API compat; not limited to stage=completed.)
+     */
     lastCompletedAt: null,
     firstSeenAt: null,
     wholesaleAllowed: false,
@@ -244,16 +247,21 @@ export async function listCustomers(opts = {}) {
       });
       map.set(key, row);
     }
-    row.orderCount += 1;
-    row.totalSpentKs += Math.max(0, Number(o.totalKs) || 0);
+    const stage = String(o.stage || "");
+    const cancelled = stage === "cancelled";
+    if (!cancelled) {
+      row.orderCount += 1;
+      row.totalSpentKs += Math.max(0, Number(o.totalKs) || 0);
+    }
     if (buyer?.name) row.name = buyer.name;
     else if (o.buyerName?.trim()) row.name = o.buyerName.trim();
     if (buyer?.email) row.email = buyer.email;
     if (buyer?.id) row.buyerId = buyer.id;
     row.type = type;
     const createdIso = o.createdAt?.toISOString?.() || o.createdAt;
-    touchDates(row, createdIso);
-    if (String(o.stage || "") === "completed") {
+    if (!cancelled) {
+      touchDates(row, createdIso);
+      /** Any real order counts as purchase activity (Active / အော်ဒါလိုက်ရန်). */
       touchCompleted(row, createdIso);
     }
   }

@@ -150,17 +150,20 @@ async function pushToBuyerTokens(tokens, { title, body, titleMy, bodyMy, data, i
 
 /**
  * Fire when a sellOnApp product gets a notifiable badge (or is published to App with one).
+ * Disabled — product tag/badge changes no longer notify QR App buyers.
+ * Re-enable by restoring the body below.
  */
 export function notifyBuyersProductBadge(
-  product,
-  { previousBadge, previousSellOnApp } = {},
+  _product,
+  _opts = {},
 ) {
-  void notifyBuyersProductBadgeAsync(product, {
-    previousBadge,
-    previousSellOnApp,
-  }).catch((e) =>
-    console.warn("notify buyer product", String(e?.message || e).slice(0, 200)),
-  );
+  return;
+  // void notifyBuyersProductBadgeAsync(_product, {
+  //   previousBadge: _opts.previousBadge,
+  //   previousSellOnApp: _opts.previousSellOnApp,
+  // }).catch((e) =>
+  //   console.warn("notify buyer product", String(e?.message || e).slice(0, 200)),
+  // );
 }
 
 async function notifyBuyersProductBadgeAsync(
