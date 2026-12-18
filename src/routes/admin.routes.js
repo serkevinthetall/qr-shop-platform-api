@@ -28,7 +28,18 @@ import {
   otpStatus,
   verifyViewAccountOtp,
 } from "../lib/admin-view-otp.js";
-import { findAdminProducts } from "../lib/merchant-product.js";
+import { findAdminProducts, findBuyerProducts } from "../lib/merchant-product.js";
+import {
+  applyMallRankDraft,
+  loadMallRankingConfig,
+  mallBuyerCatalogWhere,
+  mallRankBucket,
+  normalizeMallRankMode,
+  normalizeRankPercents,
+  rankMallProducts,
+} from "../lib/mall-ranking.js";
+import { ensureMallRankingSchema } from "../lib/ensure-schema.js";
+import { toMallProduct } from "../lib/mall-product.js";
 import {
   activateSubscriptionData,
   addMonthsIso,
@@ -1827,5 +1838,266 @@ router.post("/diagnostics/food-info-null/backfill", async (_req, res) => {
     });
   }
 });
+
+/* ─── Mall listing modes (Product setting) ─── */
+
+function mapMallRankShop(s) {
+  return {
+    id: s.id,
+    name: s.name,
+    slug: s.slug,
+    status: s.status,
+    listed: s.listed !== false,
+    mallQrShop: s.mallQrShop === true || s.mallQrShop === 1,
+    mallSupported: s.mallSupported === true || s.mallSupported === 1,
+  };
+}
+
+async function loadMallRankingAdminPayload() {
+  await ensureMallRankingSchema();
+  const config = await loadMallRankingConfig();
+  const shops = await prisma.shop.findMany({
+    where: { status: "approved" },
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      status: true,
+      listed: true,
+      mallQrShop: true,
+      mallSupported: true,
+    },
+  });
+  const products = await prisma.product.findMany({
+    where: {
+      active: true,
+      OR: [{ sellOnMarketplace: true }, { sellOnApp: true }],
+    },
+    orderBy: [{ updatedAt: "desc" }],
+    take: 2000,
+    select: {
+      id: true,
+      name: true,
+      imageUrl: true,
+      priceKs: true,
+      shopId: true,
+      mallSponsored: true,
+      sellOnMarketplace: true,
+      sellOnApp: true,
+      shop: { select: { id: true, name: true, mallQrShop: true } },
+    },
+  });
+  return {
+    ...config,
+    qrShopIds: shops.filter((s) => s.mallQrShop).map((s) => s.id),
+    supportedShopIds: shops
+      .filter((s) => s.mallSupported && !s.mallQrShop)
+      .map((s) => s.id),
+    shops: shops.map(mapMallRankShop),
+    products: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      imageUrl: p.imageUrl || "",
+      priceKs: p.priceKs,
+      shopId: p.shopId,
+      shopName: p.shop?.name || p.shopId,
+      mallSponsored: p.mallSponsored === true || p.mallSponsored === 1,
+      shopMallQrShop: p.shop?.mallQrShop === true || p.shop?.mallQrShop === 1,
+      sellOnMarketplace: p.sellOnMarketplace === true,
+      sellOnApp: p.sellOnApp === true,
+    })),
+  };
+}
+
+/** GET /api/admin/mall-ranking */
+router.get("/mall-ranking", async (_req, res) => {
+  try {
+    return ok(res, await loadMallRankingAdminPayload());
+  } catch (err) {
+    console.error("admin mall-ranking", err);
+    return fail(res, 500, "Could not load mall ranking", "db_error");
+  }
+});
+
+/** PATCH /api/admin/mall-ranking — mode, percents, QR Shop / supported shops */
+router.patch("/mall-ranking", async (req, res) => {
+  try {
+    await ensureMallRankingSchema();
+    const current = await loadMallRankingConfig();
+    const mode =
+      req.body?.mode != null
+        ? normalizeMallRankMode(req.body.mode)
+        : current.mode;
+    const qrPct = Math.floor(
+      Number(req.body?.qrPct ?? req.body?.mallRankQrPct ?? current.qrPct),
+    );
+    const sponsoredPct = Math.floor(
+      Number(
+        req.body?.sponsoredPct ??
+          req.body?.mallRankSponsoredPct ??
+          current.sponsoredPct,
+      ),
+    );
+    const organicPct = Math.floor(
+      Number(
+        req.body?.organicPct ?? req.body?.mallRankOrganicPct ?? current.organicPct,
+      ),
+    );
+    if (
+      ![qrPct, sponsoredPct, organicPct].every(
+        (n) => Number.isFinite(n) && n >= 0 && n <= 100,
+      ) ||
+      qrPct + sponsoredPct + organicPct !== 100
+    ) {
+      return fail(res, 400, "Balance percents must be 0–100 and sum to 100");
+    }
+    const pcts = { qrPct, sponsoredPct, organicPct };
+    const qrShopIds = Array.isArray(req.body?.qrShopIds)
+      ? [...new Set(req.body.qrShopIds.map((id) => String(id).trim()).filter(Boolean))]
+      : null;
+    const supportedShopIds = Array.isArray(req.body?.supportedShopIds)
+      ? [
+          ...new Set(
+            req.body.supportedShopIds.map((id) => String(id).trim()).filter(Boolean),
+          ),
+        ]
+      : null;
+
+    await prisma.platformSettings.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        mallRankingMode: mode,
+        mallRankQrPct: pcts.qrPct,
+        mallRankSponsoredPct: pcts.sponsoredPct,
+        mallRankOrganicPct: pcts.organicPct,
+      },
+      update: {
+        mallRankingMode: mode,
+        mallRankQrPct: pcts.qrPct,
+        mallRankSponsoredPct: pcts.sponsoredPct,
+        mallRankOrganicPct: pcts.organicPct,
+      },
+    });
+
+    if (qrShopIds) {
+      await prisma.shop.updateMany({ data: { mallQrShop: false } });
+      if (qrShopIds.length) {
+        await prisma.shop.updateMany({
+          where: { id: { in: qrShopIds } },
+          data: { mallQrShop: true, mallSupported: false },
+        });
+      }
+    }
+    if (supportedShopIds) {
+      await prisma.shop.updateMany({ data: { mallSupported: false } });
+      const supportedOnly = supportedShopIds.filter(
+        (id) => !(qrShopIds || []).includes(id),
+      );
+      if (supportedOnly.length) {
+        await prisma.shop.updateMany({
+          where: { id: { in: supportedOnly }, mallQrShop: false },
+          data: { mallSupported: true },
+        });
+      }
+    }
+
+    return ok(res, await loadMallRankingAdminPayload());
+  } catch (err) {
+    console.error("admin mall-ranking patch", err);
+    return fail(res, 500, "Could not save mall ranking", "db_error");
+  }
+});
+
+/** PATCH /api/admin/products/:id/sponsored */
+router.patch("/products/:id/sponsored", async (req, res) => {
+  try {
+    await ensureMallRankingSchema();
+    const id = String(req.params.id || "").trim();
+    if (!id) return fail(res, 400, "product id required");
+    if (
+      typeof req.body?.mallSponsored !== "boolean" &&
+      typeof req.body?.sponsored !== "boolean"
+    ) {
+      return fail(res, 400, "mallSponsored boolean required");
+    }
+    const on =
+      req.body?.mallSponsored === true || req.body?.sponsored === true;
+    const existing = await prisma.product.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) return fail(res, 404, "Product not found");
+    const row = await prisma.product.update({
+      where: { id },
+      data: { mallSponsored: Boolean(on) },
+      select: { id: true, mallSponsored: true },
+    });
+    return ok(res, {
+      id: row.id,
+      mallSponsored: row.mallSponsored === true,
+    });
+  } catch (err) {
+    console.error("admin product sponsored", err);
+    return fail(res, 500, "Could not update sponsored", "db_error");
+  }
+});
+
+async function previewMallRanking(req, res) {
+  try {
+    await ensureMallRankingSchema();
+    const src = { ...(req.query || {}), ...(req.body || {}) };
+    const channel = String(src.channel || "marketplace").toLowerCase() === "app"
+      ? "app"
+      : "marketplace";
+    const config = await loadMallRankingConfig({
+      mode: src.mode,
+      qrPct: src.qrPct,
+      sponsoredPct: src.sponsoredPct,
+      organicPct: src.organicPct,
+    });
+    const limit = Math.min(96, Math.max(8, Number(src.limit) || 48));
+    const where = mallBuyerCatalogWhere(channel);
+    let products = await findBuyerProducts({
+      where,
+      orderBy: { updatedAt: "desc" },
+      take: 5000,
+    });
+    products = applyMallRankDraft(products, {
+      qrShopIds: Array.isArray(src.qrShopIds) ? src.qrShopIds : undefined,
+      supportedShopIds: Array.isArray(src.supportedShopIds)
+        ? src.supportedShopIds
+        : undefined,
+      sponsoredProductIds: Array.isArray(src.sponsoredProductIds)
+        ? src.sponsoredProductIds
+        : undefined,
+    });
+    const ranked = rankMallProducts(products, config).slice(0, limit);
+    const cards = ranked.map((p) => {
+      const mall = toMallProduct(p, null);
+      return {
+        ...mall,
+        bucket: mallRankBucket(p, config.mode),
+      };
+    });
+    return ok(res, {
+      mode: config.mode,
+      qrPct: config.qrPct,
+      sponsoredPct: config.sponsoredPct,
+      organicPct: config.organicPct,
+      channel,
+      products: cards,
+    });
+  } catch (err) {
+    console.error("admin mall-ranking preview", err);
+    return fail(res, 500, "Could not preview mall ranking", "db_error");
+  }
+}
+
+/** GET /api/admin/mall-ranking/preview?mode=&channel=marketplace|app */
+router.get("/mall-ranking/preview", previewMallRanking);
+/** POST draft preview (unsaved shop / sponsored picks) */
+router.post("/mall-ranking/preview", previewMallRanking);
 
 export default router;

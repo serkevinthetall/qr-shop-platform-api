@@ -199,6 +199,10 @@ model Shop {
   subStatus     String    @default("none")
   subSignedUpAt DateTime?
   subExpiresAt  DateTime?
+  /** Admin mall ranking: all mall SKUs of this shop are the QR Shop bucket. */
+  mallQrShop    Boolean    @default(false)
+  /** Admin mall ranking: Full priority tier 2 (ignored when mallQrShop). */
+  mallSupported Boolean    @default(false)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -407,6 +411,8 @@ model Product {
   viewsWebsite Int      @default(0)
   viewsApp     Int      @default(0)
   viewsQr      Int      @default(0)
+  /** Admin mall ranking: sponsored SKU (ignored when shop is QR Shop). */
+  mallSponsored Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -745,6 +751,11 @@ model PlatformSettings {
   /** Admin: pause QR Merchant web + native apps */
   merchantMaintenance        Boolean  @default(false)
   merchantMaintenanceMessage String?  @db.VarChar(500)
+  /** Mall listing: normal | balanced | full. Default keeps today’s order. */
+  mallRankingMode            String   @default("normal")
+  mallRankQrPct              Int      @default(30)
+  mallRankSponsoredPct       Int      @default(20)
+  mallRankOrganicPct         Int      @default(50)
   updatedAt                  DateTime @updatedAt
 }
 

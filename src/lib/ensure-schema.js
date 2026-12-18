@@ -24,6 +24,7 @@ let shopActivityReady = false;
 let authSessionReady = false;
 let orderStageEventsReady = false;
 let customerActivityJsonReady = false;
+let mallRankingSchemaReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -1005,6 +1006,40 @@ export async function ensureAuthSessionTable() {
   }
 }
 
+/** Mall listing modes — Admin Product setting + catalog ranker. */
+export async function ensureMallRankingSchema() {
+  if (mallRankingSchemaReady) return;
+  const cols = [
+    ["PlatformSettings", "mallRankingMode", "VARCHAR(16) NOT NULL DEFAULT 'normal'"],
+    ["PlatformSettings", "mallRankQrPct", "INT NOT NULL DEFAULT 30"],
+    ["PlatformSettings", "mallRankSponsoredPct", "INT NOT NULL DEFAULT 20"],
+    ["PlatformSettings", "mallRankOrganicPct", "INT NOT NULL DEFAULT 50"],
+    ["Shop", "mallQrShop", "TINYINT(1) NOT NULL DEFAULT 0"],
+    ["Shop", "mallSupported", "TINYINT(1) NOT NULL DEFAULT 0"],
+    ["Product", "mallSponsored", "TINYINT(1) NOT NULL DEFAULT 0"],
+  ];
+  for (const [table, col, def] of cols) {
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`${table}\`
+        ADD COLUMN \`${col}\` ${def}
+      `);
+      console.log(`ensure-schema: added ${table}.${col}`);
+    } catch (err) {
+      if (isDupColumn(err)) {
+        /* already migrated */
+      } else {
+        console.warn(
+          `ensure-schema: ${table}.${col}`,
+          String(err?.message || err).slice(0, 240),
+        );
+        throw err;
+      }
+    }
+  }
+  mallRankingSchemaReady = true;
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -1032,5 +1067,6 @@ export async function ensureSchemaPatches() {
     ensureAuthSessionTable().catch(() => {}),
     ensureOrderStageEventsTable().catch(() => {}),
     ensureCustomerActivityJsonColumn().catch(() => {}),
+    ensureMallRankingSchema().catch(() => {}),
   ]);
 }

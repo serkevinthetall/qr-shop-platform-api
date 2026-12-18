@@ -57,6 +57,7 @@ const buyerProductScalars = {
   viewsWebsite: true,
   viewsApp: true,
   viewsQr: true,
+  mallSponsored: true,
 };
 
 const buyerShopSelect = {
@@ -64,15 +65,27 @@ const buyerShopSelect = {
   name: true,
   slug: true,
   features: true,
+  mallQrShop: true,
+  mallSupported: true,
 };
 
-function buyerProductSelect(includeFoodInfo, includeSellOos = true) {
+function buyerProductSelect(
+  includeFoodInfo,
+  includeSellOos = true,
+  includeMallRank = true,
+) {
   const scalars = { ...buyerProductScalars };
   if (!includeSellOos) delete scalars.sellWhenOutOfStock;
+  if (!includeMallRank) delete scalars.mallSponsored;
+  const shopSelect = { ...buyerShopSelect };
+  if (!includeMallRank) {
+    delete shopSelect.mallQrShop;
+    delete shopSelect.mallSupported;
+  }
   return {
     ...scalars,
     ...(includeFoodInfo ? { foodInfoJson: true } : {}),
-    shop: { select: buyerShopSelect },
+    shop: { select: shopSelect },
   };
 }
 
@@ -135,10 +148,15 @@ export async function findBuyerProducts(args = {}) {
   const { where, orderBy, skip, take } = args;
   await ensureProductFoodInfoColumn().catch(() => {});
 
-  async function run(includeFoodInfo, includeSellOos, whereOverride) {
+  async function run(
+    includeFoodInfo,
+    includeSellOos,
+    whereOverride,
+    includeMallRank = true,
+  ) {
     return prisma.product.findMany({
       where: whereOverride ?? where,
-      select: buyerProductSelect(includeFoodInfo, includeSellOos),
+      select: buyerProductSelect(includeFoodInfo, includeSellOos, includeMallRank),
       ...(orderBy ? { orderBy } : {}),
       ...(skip != null ? { skip } : {}),
       ...(take != null ? { take } : {}),
@@ -161,7 +179,12 @@ export async function findBuyerProducts(args = {}) {
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
-  return run(true, false, safeWhere);
+  try {
+    return await run(true, false, safeWhere);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  return run(true, false, safeWhere, false);
 }
 
 /** Single SKU for mall/app PDP — same resilience as findBuyerProducts. */
@@ -169,10 +192,15 @@ export async function findBuyerProduct(args = {}) {
   const { where } = args;
   await ensureProductFoodInfoColumn().catch(() => {});
 
-  async function run(includeFoodInfo, includeSellOos, whereOverride) {
+  async function run(
+    includeFoodInfo,
+    includeSellOos,
+    whereOverride,
+    includeMallRank = true,
+  ) {
     return prisma.product.findFirst({
       where: whereOverride ?? where,
-      select: buyerProductSelect(includeFoodInfo, includeSellOos),
+      select: buyerProductSelect(includeFoodInfo, includeSellOos, includeMallRank),
     });
   }
 
@@ -192,7 +220,12 @@ export async function findBuyerProduct(args = {}) {
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
-  return run(true, false, safeWhere);
+  try {
+    return await run(true, false, safeWhere);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  return run(true, false, safeWhere, false);
 }
 
 /** Admin products table — never SELECT foodInfoJson/description (Hostinger drift). */

@@ -22,7 +22,14 @@ import {
   buyerStockWhere,
   stripSellWhenOutOfStockWhere,
 } from "../lib/merchant-product.js";
-import { ensureSellWhenOutOfStockColumn } from "../lib/ensure-schema.js";
+import {
+  ensureSellWhenOutOfStockColumn,
+  ensureMallRankingSchema,
+} from "../lib/ensure-schema.js";
+import {
+  fetchRankedBuyerPage,
+  loadMallRankingConfig,
+} from "../lib/mall-ranking.js";
 
 async function countBuyerProductsSafe(where) {
   try {
@@ -190,6 +197,7 @@ router.use(optionalAuth);
  */
 router.get("/", async (req, res) => {
   try {
+    await ensureMallRankingSchema().catch(() => {});
     const settings = await prisma.platformSettings.findUnique({
       where: { id: "default" },
     });
@@ -210,6 +218,7 @@ router.get("/", async (req, res) => {
     const skip = (page - 1) * limit;
 
     await ensureSellWhenOutOfStockColumn().catch(() => {});
+    await ensureMallRankingSchema().catch(() => {});
     const where = {
       AND: [
         { ...sellChannelWhere("app") },
@@ -256,21 +265,39 @@ router.get("/", async (req, res) => {
      * Fetch a wider window when browsing all shops so we can interleave
      * merchants (Sample Shop flood must not hide real shops on page 1).
      * Shop-scoped lists stay simple skip/take.
+     * Balance / Full rank the matching set before pagination.
      */
-    const diversify = !shopId;
-    const fetchTake = diversify
-      ? Math.min(500, Math.max(limit * 4, limit + 48))
-      : Math.min(500, limit + 24);
-    const fetchSkip = diversify ? 0 : skip;
-    const [totalRaw, products] = await Promise.all([
-      countBuyerProductsSafe(where),
-      findBuyerProducts({
+    const rankCfg = shopId ? { mode: "normal" } : await loadMallRankingConfig();
+    const useRank = !shopId && rankCfg.mode !== "normal";
+    const diversify = !shopId && !useRank;
+    let totalRaw;
+    let products;
+    if (useRank) {
+      totalRaw = await countBuyerProductsSafe(where);
+      const ranked = await fetchRankedBuyerPage({
         where,
-        orderBy: { updatedAt: "desc" },
-        skip: fetchSkip,
-        take: fetchTake,
-      }),
-    ]);
+        skip,
+        limit,
+        config: rankCfg,
+      });
+      products = ranked.products;
+    } else {
+      const fetchTake = diversify
+        ? Math.min(500, Math.max(limit * 4, limit + 48))
+        : Math.min(500, limit + 24);
+      const fetchSkip = diversify ? 0 : skip;
+      const pair = await Promise.all([
+        countBuyerProductsSafe(where),
+        findBuyerProducts({
+          where,
+          orderBy: { updatedAt: "desc" },
+          skip: fetchSkip,
+          take: fetchTake,
+        }),
+      ]);
+      totalRaw = pair[0];
+      products = pair[1];
+    }
 
     const priceListByShop = await loadPriceListStatesByShopIds(
       products.map((p) => p.shopId),
@@ -288,7 +315,7 @@ router.get("/", async (req, res) => {
 
     if (diversify) {
       mapped = diversifyByShop(mapped, skip + limit).slice(skip, skip + limit);
-    } else {
+    } else if (!useRank) {
       mapped = mapped.slice(0, limit);
     }
 

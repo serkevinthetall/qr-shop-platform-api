@@ -17,6 +17,11 @@ import {
 } from "../lib/merchant-product.js";
 import { loadPriceListStatesByShopIds } from "../lib/price-list.js";
 import { normalizePhone } from "../lib/phone.js";
+import {
+  fetchRankedBuyerPage,
+  loadMallRankingConfig,
+} from "../lib/mall-ranking.js";
+import { ensureMallRankingSchema } from "../lib/ensure-schema.js";
 
 const router = Router();
 
@@ -103,6 +108,7 @@ router.get("/badges", async (_req, res) => {
 /** GET /api/catalog/hero — Marketplace home hero (DB, else mall-meta.json) */
 router.get("/hero", async (_req, res) => {
   try {
+    await ensureMallRankingSchema().catch(() => {});
     const settings = await prisma.platformSettings.findUnique({
       where: { id: "default" },
     });
@@ -133,6 +139,7 @@ router.get("/hero", async (_req, res) => {
  */
 router.get("/", optionalAuth, async (req, res) => {
   try {
+    await ensureMallRankingSchema().catch(() => {});
     const settings = await prisma.platformSettings.findUnique({
       where: { id: "default" },
     });
@@ -160,6 +167,7 @@ router.get("/", optionalAuth, async (req, res) => {
       "../lib/ensure-schema.js"
     );
     await ensureSellWhenOutOfStockColumn().catch(() => {});
+    await ensureMallRankingSchema().catch(() => {});
     const where = {
       AND: [
         { ...channelFilter },
@@ -230,15 +238,33 @@ router.get("/", optionalAuth, async (req, res) => {
       }
     }
 
-    const [total, products] = await Promise.all([
-      countSafe(where),
-      findBuyerProducts({
+    const rankCfg = shopId ? { mode: "normal" } : await loadMallRankingConfig();
+    const useRank = !shopId && rankCfg.mode !== "normal";
+
+    let total;
+    let products;
+    if (useRank) {
+      total = await countSafe(where);
+      const ranked = await fetchRankedBuyerPage({
         where,
-        orderBy: { updatedAt: "desc" },
         skip,
-        take: limit,
-      }),
-    ]);
+        limit,
+        config: rankCfg,
+      });
+      products = ranked.products;
+    } else {
+      const pair = await Promise.all([
+        countSafe(where),
+        findBuyerProducts({
+          where,
+          orderBy: { updatedAt: "desc" },
+          skip,
+          take: limit,
+        }),
+      ]);
+      total = pair[0];
+      products = pair[1];
+    }
 
     const phone = await viewerPhoneForCatalog(req);
     const priceListByShop = await loadPriceListStatesByShopIds(

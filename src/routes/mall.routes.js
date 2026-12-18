@@ -11,7 +11,10 @@ import {
   publicAnnouncement,
   toDbFields,
 } from "../lib/announcement.js";
-import { ensurePlatformSettingsMerchantMaintenance } from "../lib/ensure-schema.js";
+import {
+  ensurePlatformSettingsMerchantMaintenance,
+  ensureMallRankingSchema,
+} from "../lib/ensure-schema.js";
 
 const router = Router();
 
@@ -57,6 +60,7 @@ router.get("/payments", async (_req, res) => {
 router.get("/settings", async (_req, res) => {
   try {
     await ensurePlatformSettingsMerchantMaintenance();
+    await ensureMallRankingSchema().catch(() => {});
     const row =
       (await prisma.platformSettings.findUnique({ where: { id: "default" } })) ??
       defaultSettings;
