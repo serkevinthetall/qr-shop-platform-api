@@ -1890,7 +1890,7 @@ async function loadMallRankingAdminPayload() {
   });
   return {
     ...config,
-    qrShopIds: shops.filter((s) => s.mallQrShop).map((s) => s.id),
+    qrShopIds: shops.filter((s) => s.mallQrShop).map((s) => s.id).slice(0, 1),
     supportedShopIds: shops
       .filter((s) => s.mallSupported && !s.mallQrShop)
       .map((s) => s.id),
@@ -1954,7 +1954,10 @@ router.patch("/mall-ranking", async (req, res) => {
     }
     const pcts = { qrPct, sponsoredPct, organicPct };
     const qrShopIds = Array.isArray(req.body?.qrShopIds)
-      ? [...new Set(req.body.qrShopIds.map((id) => String(id).trim()).filter(Boolean))]
+      ? [...new Set(req.body.qrShopIds.map((id) => String(id).trim()).filter(Boolean))].slice(
+          0,
+          1,
+        )
       : null;
     const supportedShopIds = Array.isArray(req.body?.supportedShopIds)
       ? [
