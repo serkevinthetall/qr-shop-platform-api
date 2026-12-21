@@ -16,6 +16,7 @@ import {
   stockAllowsOrder,
 } from "./merchant-product.js";
 import { wholesaleDisplayForProduct } from "./price-list.js";
+import { publicProductMedia } from "./product-media.js";
 
 function parseProductAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -96,6 +97,7 @@ export function toMallProduct(p, priceListState = null) {
     shopName: p.shop?.name ?? "",
     shopSlug: p.shop?.slug ?? undefined,
     name: p.name,
+    barcode: p.barcode ? String(p.barcode).trim() || undefined : undefined,
     priceB2cKs,
     priceB2bKs,
     wholesaleUnavailable: ws.wholesaleUnavailable,
@@ -122,6 +124,7 @@ export function toMallProduct(p, priceListState = null) {
     badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
     promotion: publicPromotionPayload(attributes),
     imageUrl: p.imageUrl ?? "",
+    ...publicProductMedia(p),
     stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
     sellWhenOutOfStock: sellWhenOutOfStockOf(p),
     templateId: p.templateId ? String(p.templateId) : undefined,

@@ -380,6 +380,10 @@ model Product {
   categoryId   String?
   badge        String?
   imageUrl     String?
+  /** JSON array of up to 5 main photo URLs. Cover stays imageUrl for old apps. */
+  galleryJson  String  @default("[]") @db.LongText
+  /** Optional product video (mp4/mov). Empty for old products. */
+  videoUrl     String?  @db.VarChar(1024)
   barcode      String?
   /** piece | carton | dozen | pack */
   uom          String   @default("piece")

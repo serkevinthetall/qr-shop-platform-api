@@ -25,6 +25,7 @@ let authSessionReady = false;
 let orderStageEventsReady = false;
 let customerActivityJsonReady = false;
 let mallRankingSchemaReady = false;
+let productMediaReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -424,6 +425,52 @@ export async function ensureProductFoodInfoColumn() {
     );
   }
   productFoodInfoReady = true;
+}
+
+/** Main photo gallery + optional video. Old rows keep using imageUrl. */
+export async function ensureProductMediaColumns() {
+  if (productMediaReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Product\`
+      ADD COLUMN \`galleryJson\` LONGTEXT NULL
+    `);
+    console.log("ensure-schema: added Product.galleryJson");
+  } catch (err) {
+    if (!isDupColumn(err)) {
+      console.warn(
+        "ensure-schema: galleryJson",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Product\`
+      ADD COLUMN \`videoUrl\` VARCHAR(1024) NULL
+    `);
+    console.log("ensure-schema: added Product.videoUrl");
+  } catch (err) {
+    if (!isDupColumn(err)) {
+      console.warn(
+        "ensure-schema: videoUrl",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  try {
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`Product\` SET \`galleryJson\` = '[]' WHERE \`galleryJson\` IS NULL`,
+    );
+  } catch (err) {
+    console.warn(
+      "ensure-schema: galleryJson null backfill",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+  productMediaReady = true;
 }
 
 /** Shop subscription columns (Hostinger may lack prisma db push). */
@@ -1058,6 +1105,7 @@ export async function ensureSchemaPatches() {
     ensureMerchantNotifyTables().catch(() => {}),
     ensureBuyerNotifyTables().catch(() => {}),
     ensureProductFoodInfoColumn().catch(() => {}),
+    ensureProductMediaColumns().catch(() => {}),
     ensureSellWhenOutOfStockColumn().catch(() => {}),
     ensureShopSubscriptionColumns().catch(() => {}),
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),

@@ -2,6 +2,7 @@
  * POST /api/uploads
  * Multipart field `file` → Hostinger disk (UPLOAD_DIR).
  * Returns public https `url` for Product.imageUrl etc.
+ * kind=product-videos accepts MP4/MOV up to 30 MB.
  */
 import { Router } from "express";
 import multer from "multer";
@@ -16,10 +17,12 @@ import {
   UPLOAD_KINDS,
   ensureUploadDirs,
   isAllowedImage,
+  isAllowedVideo,
   makeFilename,
   publicUrlFor,
   uploadsRoot,
 } from "../lib/uploads.js";
+import { MAX_PRODUCT_VIDEO_BYTES } from "../lib/product-media.js";
 
 const router = Router();
 
@@ -42,15 +45,17 @@ function gateUploadAuth(req, res, next) {
   );
 }
 
-const disk = multer({
-  storage: multer.diskStorage({
-    destination(req, _file, cb) {
-      cb(null, path.join(uploadsRoot(), req.uploadKind || "products"));
-    },
-    filename(_req, file, cb) {
-      cb(null, makeFilename(file.originalname, file.mimetype));
-    },
-  }),
+const diskStorage = multer.diskStorage({
+  destination(req, _file, cb) {
+    cb(null, path.join(uploadsRoot(), req.uploadKind || "products"));
+  },
+  filename(_req, file, cb) {
+    cb(null, makeFilename(file.originalname, file.mimetype));
+  },
+});
+
+const imageDisk = multer({
+  storage: diskStorage,
   limits: {
     fileSize: Number(process.env.UPLOAD_MAX_BYTES) || 10 * 1024 * 1024,
     files: 1,
@@ -63,19 +68,39 @@ const disk = multer({
   },
 });
 
+const videoDisk = multer({
+  storage: diskStorage,
+  limits: {
+    fileSize:
+      Number(process.env.UPLOAD_VIDEO_MAX_BYTES) || MAX_PRODUCT_VIDEO_BYTES,
+    files: 1,
+  },
+  fileFilter(_req, file, cb) {
+    if (!isAllowedVideo(file)) {
+      return cb(new Error("Only MP4 or MOV videos are allowed"));
+    }
+    return cb(null, true);
+  },
+});
+
 router.post(
   "/",
   gateUploadAuth,
   resolveKind,
   (req, res) => {
-    disk.single("file")(req, res, (err) => {
+    const isVideo = req.uploadKind === "product-videos";
+    const uploader = isVideo ? videoDisk : imageDisk;
+    uploader.single("file")(req, res, (err) => {
       if (err) {
-        const maxMb = Math.round(
-          (Number(process.env.UPLOAD_MAX_BYTES) || 10 * 1024 * 1024) / (1024 * 1024),
-        );
+        const maxBytes = isVideo
+          ? Number(process.env.UPLOAD_VIDEO_MAX_BYTES) || MAX_PRODUCT_VIDEO_BYTES
+          : Number(process.env.UPLOAD_MAX_BYTES) || 10 * 1024 * 1024;
+        const maxMb = Math.round(maxBytes / (1024 * 1024));
         const msg =
           err.code === "LIMIT_FILE_SIZE"
-            ? `Image too large (max ${maxMb} MB)`
+            ? isVideo
+              ? `Video too large (max ${maxMb} MB)`
+              : `Image too large (max ${maxMb} MB)`
             : err.message || "Upload failed";
         return fail(res, 400, msg, "upload_error");
       }

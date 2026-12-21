@@ -540,6 +540,7 @@ router.get("/products", requireGuest, async (req, res) => {
               : null,
           compareAtB2bKs,
           imageUrl: p.imageUrl || null,
+          barcode: p.barcode ? String(p.barcode).trim() || undefined : undefined,
           badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
           promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),

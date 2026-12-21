@@ -209,8 +209,9 @@ router.get("/", optionalAuth, async (req, res) => {
           ? [
               {
                 OR: [
-                  { name: { contains: q, mode: "insensitive" } },
-                  { badge: { contains: q, mode: "insensitive" } },
+                  { name: { contains: q } },
+                  { badge: { contains: q } },
+                  { barcode: { contains: q } },
                 ],
               },
             ]

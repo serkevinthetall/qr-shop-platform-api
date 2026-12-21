@@ -249,6 +249,7 @@ router.get("/", async (req, res) => {
                 OR: [
                   { name: { contains: q } },
                   { badge: { contains: q } },
+                  { barcode: { contains: q } },
                 ],
               },
             ]

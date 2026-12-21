@@ -21,6 +21,7 @@ import {
 } from "../lib/delivery-fee.js";
 import { townshipLabel } from "../lib/township.js";
 import { loadShopProducts } from "../lib/merchant-product.js";
+import { publicProductMedia } from "../lib/product-media.js";
 import { parseOpeningHours } from "../lib/opening-hours.js";
 import { parseStoreStyle } from "../lib/store-style.js";
 import {
@@ -320,6 +321,7 @@ router.get("/:id/products", async (req, res) => {
           id: p.id,
           productId: p.id,
           name: p.name,
+          barcode: p.barcode ? String(p.barcode).trim() || undefined : undefined,
           priceB2cKs: p.priceKs,
           priceB2bKs: ws.priceB2bKs,
           wholesaleUnavailable: ws.wholesaleUnavailable,
@@ -334,6 +336,7 @@ router.get("/:id/products", async (req, res) => {
           compareAtKs: p.compareAtKs ?? null,
           compareAtB2bKs,
           imageUrl: p.imageUrl || "",
+          ...publicProductMedia(p),
           badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
           promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),

@@ -1,5 +1,14 @@
 import { prisma } from "./prisma.js";
-import { ensureProductFoodInfoColumn } from "./ensure-schema.js";
+import {
+  ensureProductFoodInfoColumn,
+  ensureProductMediaColumns,
+} from "./ensure-schema.js";
+import {
+  applyProductMediaWrite,
+  familyMediaPatch,
+  familyPreviousCover,
+  publicProductMedia,
+} from "./product-media.js";
 import { foodInfoForMerchant, foodInfoWriteJson } from "./food-info.js";
 
 function isUnknownColumnError(err) {
@@ -47,7 +56,10 @@ const buyerProductScalars = {
   sellWhenOutOfStock: true,
   categoryId: true,
   badge: true,
+  barcode: true,
   imageUrl: true,
+  galleryJson: true,
+  videoUrl: true,
   templateId: true,
   attributesJson: true,
   active: true,
@@ -73,10 +85,15 @@ function buyerProductSelect(
   includeFoodInfo,
   includeSellOos = true,
   includeMallRank = true,
+  includeMedia = true,
 ) {
   const scalars = { ...buyerProductScalars };
   if (!includeSellOos) delete scalars.sellWhenOutOfStock;
   if (!includeMallRank) delete scalars.mallSponsored;
+  if (!includeMedia) {
+    delete scalars.galleryJson;
+    delete scalars.videoUrl;
+  }
   const shopSelect = { ...buyerShopSelect };
   if (!includeMallRank) {
     delete shopSelect.mallQrShop;
@@ -147,16 +164,23 @@ export function stripSellWhenOutOfStockWhere(where) {
 export async function findBuyerProducts(args = {}) {
   const { where, orderBy, skip, take } = args;
   await ensureProductFoodInfoColumn().catch(() => {});
+  await ensureProductMediaColumns().catch(() => {});
 
   async function run(
     includeFoodInfo,
     includeSellOos,
     whereOverride,
     includeMallRank = true,
+    includeMedia = true,
   ) {
     return prisma.product.findMany({
       where: whereOverride ?? where,
-      select: buyerProductSelect(includeFoodInfo, includeSellOos, includeMallRank),
+      select: buyerProductSelect(
+        includeFoodInfo,
+        includeSellOos,
+        includeMallRank,
+        includeMedia,
+      ),
       ...(orderBy ? { orderBy } : {}),
       ...(skip != null ? { skip } : {}),
       ...(take != null ? { take } : {}),
@@ -184,23 +208,35 @@ export async function findBuyerProducts(args = {}) {
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
-  return run(true, false, safeWhere, false);
+  try {
+    return await run(true, false, safeWhere, false, true);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  return run(true, false, safeWhere, false, false);
 }
 
 /** Single SKU for mall/app PDP — same resilience as findBuyerProducts. */
 export async function findBuyerProduct(args = {}) {
   const { where } = args;
   await ensureProductFoodInfoColumn().catch(() => {});
+  await ensureProductMediaColumns().catch(() => {});
 
   async function run(
     includeFoodInfo,
     includeSellOos,
     whereOverride,
     includeMallRank = true,
+    includeMedia = true,
   ) {
     return prisma.product.findFirst({
       where: whereOverride ?? where,
-      select: buyerProductSelect(includeFoodInfo, includeSellOos, includeMallRank),
+      select: buyerProductSelect(
+        includeFoodInfo,
+        includeSellOos,
+        includeMallRank,
+        includeMedia,
+      ),
     });
   }
 
@@ -225,7 +261,12 @@ export async function findBuyerProduct(args = {}) {
   } catch (err) {
     if (!isUnknownColumnError(err)) throw err;
   }
-  return run(true, false, safeWhere, false);
+  try {
+    return await run(true, false, safeWhere, false, true);
+  } catch (err) {
+    if (!isUnknownColumnError(err)) throw err;
+  }
+  return run(true, false, safeWhere, false, false);
 }
 
 /** Admin products table — never SELECT foodInfoJson/description (Hostinger drift). */
@@ -361,6 +402,7 @@ export async function loadShopProducts(shopId, opts = {}) {
   }
 
   await ensureProductFoodInfoColumn().catch(() => {});
+  await ensureProductMediaColumns().catch(() => {});
 
   try {
     return await viaPrisma();
@@ -436,6 +478,7 @@ export async function loadShopProductById(shopId, productId) {
  */
 export async function updateShopProduct(productId, data) {
   await ensureProductFoodInfoColumn().catch(() => {});
+  await ensureProductMediaColumns().catch(() => {});
 
   async function run(payload) {
     return prisma.product.update({
@@ -481,7 +524,13 @@ export async function updateShopProduct(productId, data) {
 
   /** Column still missing — drop optional JSON / new cols so price patches succeed. */
   if (data && typeof data === "object") {
-    const dropKeys = ["foodInfoJson", "compareAtB2bKs", "sellWhenOutOfStock"];
+    const dropKeys = [
+      "foodInfoJson",
+      "compareAtB2bKs",
+      "sellWhenOutOfStock",
+      "galleryJson",
+      "videoUrl",
+    ];
     let rest = data;
     let dropped = false;
     for (const key of dropKeys) {
@@ -534,6 +583,8 @@ async function updateShopProductRaw(productId, data) {
     "categoryId",
     "badge",
     "imageUrl",
+    "galleryJson",
+    "videoUrl",
     "barcode",
     "uom",
     "purchaseUom",
@@ -696,6 +747,7 @@ export function publicMerchantProduct(p) {
     categoryId: p.categoryId ?? "",
     badge: p.badge ?? undefined,
     imageUrl: p.imageUrl ?? "",
+    ...publicProductMedia(p),
     barcode: p.barcode ?? undefined,
     uom: p.uom || "piece",
     purchaseUom: p.purchaseUom || "piece",
@@ -894,4 +946,43 @@ export function productWriteData(body, { partial = false } = {}) {
   }
 
   return data;
+}
+
+/** Copy gallery/video onto sibling variants. Unique variant photos stay. */
+export async function syncFamilyProductMedia(shopId, existing, body) {
+  const templateId = String(existing?.templateId || "").trim();
+  if (!templateId || !shopId) return;
+  const { patch, nextCover } = familyMediaPatch(existing, body);
+  if (!Object.keys(patch).length) return;
+  let siblings = [];
+  try {
+    siblings = await prisma.product.findMany({
+      where: { shopId, templateId, id: { not: existing.id } },
+      select: { id: true, imageUrl: true, galleryJson: true },
+    });
+  } catch {
+    return;
+  }
+  const previousCover = familyPreviousCover(existing, [existing, ...siblings]);
+  for (const sib of siblings) {
+    const data = { ...patch };
+    const sibPhoto = String(sib.imageUrl || "").trim();
+    if (
+      previousCover &&
+      nextCover &&
+      previousCover !== nextCover &&
+      (!sibPhoto || sibPhoto === previousCover)
+    ) {
+      data.imageUrl = nextCover;
+    }
+    try {
+      await updateShopProduct(sib.id, data);
+    } catch (err) {
+      console.warn(
+        "syncFamilyProductMedia",
+        sib.id,
+        String(err?.message || err).slice(0, 180),
+      );
+    }
+  }
 }

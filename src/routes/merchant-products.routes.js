@@ -9,14 +9,17 @@ import {
   loadShopProducts,
   productWriteData,
   publicMerchantProduct,
+  syncFamilyProductMedia,
   updateShopProduct,
 } from "../lib/merchant-product.js";
+import { applyProductMediaWrite } from "../lib/product-media.js";
 import { resolveListingMode } from "../lib/shop-channels.js";
 import { recordStockAdjustMove } from "../lib/stock-moves.js";
 import {
   ensureAttributesJsonLongText,
   ensureCompareAtB2bKsColumn,
   ensureProductFoodInfoColumn,
+  ensureProductMediaColumns,
   ensureSellWhenOutOfStockColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
@@ -51,6 +54,11 @@ router.use(async (_req, _res, next) => {
     await ensureSellWhenOutOfStockColumn();
   } catch {
     /* create/update drop the field if column still missing */
+  }
+  try {
+    await ensureProductMediaColumns();
+  } catch {
+    /* gallery/video omitted if columns still missing */
   }
   next();
 });
@@ -167,6 +175,8 @@ const createSchema = z.object({
           !v.startsWith("file:")),
       "Product photo must be an uploaded https URL (not a browser blob)",
     ),
+  imageUrls: z.array(z.string()).max(5).optional(),
+  videoUrl: z.string().optional(),
   barcode: z.string().optional(),
   uom: z.string().optional(),
   purchaseUom: z.string().optional(),
@@ -356,6 +366,8 @@ router.post("/products", async (req, res) => {
       categoryId,
       badge,
       imageUrl: data.imageUrl ?? null,
+      galleryJson: "[]",
+      videoUrl: null,
       barcode: data.barcode ?? null,
       uom: data.uom ?? "piece",
       purchaseUom: data.purchaseUom ?? "piece",
@@ -374,6 +386,7 @@ router.post("/products", async (req, res) => {
       sellOnApp,
       showOnWebsite: published || sellOnMarketplace || sellOnApp,
     };
+    applyProductMediaWrite(null, parsed.data, createPayload);
 
     let row;
     try {
@@ -385,11 +398,13 @@ router.post("/products", async (req, res) => {
       const unknownCol =
         createErr?.code === "P2022" ||
         /unknown column/i.test(msg) ||
-        /foodInfoJson|sellWhenOutOfStock/i.test(msg);
+        /foodInfoJson|sellWhenOutOfStock|galleryJson|videoUrl/i.test(msg);
       if (!unknownCol) throw createErr;
       const {
         foodInfoJson: _dropFood,
         sellWhenOutOfStock: _dropOos,
+        galleryJson: _dropGallery,
+        videoUrl: _dropVideo,
         ...withoutOptional
       } = createPayload;
       row = await prisma.product.create({ data: withoutOptional });
@@ -430,6 +445,7 @@ router.put("/products/:id", async (req, res) => {
     if (!existing) return fail(res, 404, "Product not found");
 
     const data = productWriteData(req.body, { partial: true });
+    applyProductMediaWrite(existing, req.body, data);
     if (Object.keys(data).length === 0) {
       return ok(res, publicMerchantProduct(existing));
     }
@@ -539,6 +555,7 @@ router.put("/products/:id", async (req, res) => {
     }
 
     const row = await updateShopProduct(existing.id, data);
+    await syncFamilyProductMedia(shopId, existing, req.body);
     const badgeChanged =
       data.badge !== undefined ||
       data.sellOnApp === true ||

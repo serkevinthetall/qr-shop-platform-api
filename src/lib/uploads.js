@@ -12,6 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 export const UPLOAD_KINDS = Object.freeze([
   "products",
+  "product-videos",
   "shops",
   "payment-qr",
   "payment-slips",
@@ -25,6 +26,11 @@ const IMAGE_MIME = new Set([
   "image/png",
   "image/webp",
   "image/gif",
+]);
+
+const VIDEO_MIME = new Set([
+  "video/mp4",
+  "video/quicktime",
 ]);
 
 export function uploadsRoot() {
@@ -79,10 +85,20 @@ export function isAllowedImage(file) {
   return [".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(ext);
 }
 
+export function isAllowedVideo(file) {
+  if (!file) return false;
+  if (VIDEO_MIME.has(String(file.mimetype || "").toLowerCase())) return true;
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  return [".mp4", ".mov", ".m4v"].includes(ext);
+}
+
 export function safeExt(originalName, mimetype) {
   const fromName = path.extname(originalName || "").toLowerCase();
   if ([".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(fromName)) {
     return fromName === ".jpeg" ? ".jpg" : fromName;
+  }
+  if ([".mp4", ".mov", ".m4v"].includes(fromName)) {
+    return fromName;
   }
   const map = {
     "image/jpeg": ".jpg",
@@ -90,8 +106,12 @@ export function safeExt(originalName, mimetype) {
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
   };
-  return map[String(mimetype || "").toLowerCase()] || ".jpg";
+  const mime = String(mimetype || "").toLowerCase();
+  if (map[mime]) return map[mime];
+  return mime.startsWith("video/") ? ".mp4" : ".jpg";
 }
 
 export function makeFilename(originalName, mimetype) {

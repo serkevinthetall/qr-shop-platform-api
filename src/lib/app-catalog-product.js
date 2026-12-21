@@ -18,6 +18,7 @@ import {
   stockAllowsOrder,
 } from "./merchant-product.js";
 import { wholesaleDisplayForProduct } from "./price-list.js";
+import { publicProductMedia } from "./product-media.js";
 
 function parseAttributes(p) {
   if (typeof p.attributesJson === "string") {
@@ -164,6 +165,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
     shopName: p.shop?.name ?? "",
     shopSlug: p.shop?.slug ?? undefined,
     name: p.name,
+    barcode: p.barcode ? String(p.barcode).trim() || undefined : undefined,
     /** Active unit price for QR App (`list_price` maps from this). */
     priceKs: activeKs,
     priceB2cKs: retail,
@@ -197,6 +199,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
           )
         : undefined,
     imageUrl: p.imageUrl ?? "",
+    ...publicProductMedia(p),
     stock,
     sellWhenOutOfStock: sellWhenOutOfStockOf(p),
     ...(() => {
