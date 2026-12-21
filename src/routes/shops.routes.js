@@ -346,6 +346,7 @@ router.get("/:id/products", async (req, res) => {
             p.sellWhenOutOfStock === "1",
           categoryId: p.categoryId || "",
           templateId: p.templateId ? String(p.templateId) : undefined,
+          createdAt: p.createdAt?.toISOString?.() ?? p.createdAt,
           attributes,
           ...(() => {
             const foodInfo = foodInfoForBuyer(p);

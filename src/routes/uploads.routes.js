@@ -23,6 +23,7 @@ import {
   uploadsRoot,
 } from "../lib/uploads.js";
 import { MAX_PRODUCT_VIDEO_BYTES } from "../lib/product-media.js";
+import { assertStaffPermission } from "../lib/staff-access.js";
 
 const router = Router();
 
@@ -87,6 +88,19 @@ router.post(
   "/",
   gateUploadAuth,
   resolveKind,
+  async (req, res, next) => {
+    if (req.user?.role === "staff") {
+      const kind = String(req.uploadKind || req.query.kind || "products");
+      const keys =
+        kind === "payment-qr"
+          ? ["payments"]
+          : kind === "shops"
+            ? ["storeStyle"]
+            : ["products", "inventory"];
+      if (!(await assertStaffPermission(req, res, ...keys))) return;
+    }
+    return next();
+  },
   (req, res) => {
     const isVideo = req.uploadKind === "product-videos";
     const uploader = isVideo ? videoDisk : imageDisk;

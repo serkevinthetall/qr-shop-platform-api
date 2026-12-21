@@ -4,11 +4,20 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail, requireShopOwner } from "../lib/merchant-auth.js";
+import {
+  loadStaffAccess,
+  requireStaffPermission,
+} from "../lib/staff-access.js";
 import { publishMessageEvent } from "../lib/realtime.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(
+  requireAuth,
+  requireRole("merchant", "staff"),
+  loadStaffAccess,
+  requireStaffPermission("messages"),
+);
 
 /** GET /api/merchant/enquiries — inbox for this shop */
 router.get("/enquiries", async (req, res) => {

@@ -35,6 +35,7 @@ import {
   resolveUnitPriceWithPriceList,
 } from "../lib/price-list.js";
 import { publishOrderEvent } from "../lib/realtime.js";
+import { assertStaffPermission } from "../lib/staff-access.js";
 import { notifyShopNewOrder } from "../lib/merchant-notify.js";
 import {
   notifyBuyerOrderConfirmed,
@@ -1078,6 +1079,7 @@ router.get("/", requireUserOrGuest, async (req, res) => {
 
     if (req.user.role === "merchant" || req.user.role === "staff") {
       if (!req.user.shopId) return fail(res, 403, "No shop on account");
+      if (!(await assertStaffPermission(req, res, "orders", "overview", "pos"))) return;
       where.shopId = req.user.shopId;
     } else if (req.user.role === "buyer") {
       where.buyerId = req.user.sub;
@@ -1114,6 +1116,7 @@ router.post(
   requireAuth,
   requireRole("merchant", "staff"),
   async (req, res) => {
+    if (!(await assertStaffPermission(req, res, "orders"))) return;
     try {
       await ensureOrderMerchantLastReadColumn().catch(() => {});
       const shopId = req.user.shopId;
@@ -1165,6 +1168,12 @@ router.get("/:id", requireUserOrGuest, async (req, res) => {
     if (!canViewOrder(req, order)) {
       return fail(res, 403, "Not allowed to view this order");
     }
+    if (
+      req.user?.role === "staff" &&
+      !(await assertStaffPermission(req, res, "orders", "overview", "pos"))
+    ) {
+      return;
+    }
 
     const isMerchantSide =
       req.authKind !== "guest" &&
@@ -1192,6 +1201,7 @@ router.patch(
   requireAuth,
   requireRole("merchant", "staff", "admin"),
   async (req, res) => {
+    if (!(await assertStaffPermission(req, res, "orders"))) return;
     const { recordOrderStockOut } = await import("../lib/stock-moves.js");
     const order = await prisma.order.findUnique({
       where: { id: req.params.id },

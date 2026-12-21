@@ -222,5 +222,6 @@ export function toAppCatalogProduct(p, viewer = {}) {
       showBoth: Boolean(retail != null && (allowWs || wholesaleUnavailable)),
     },
     updatedAt: p.updatedAt?.toISOString?.() ?? p.updatedAt,
+    createdAt: p.createdAt?.toISOString?.() ?? p.createdAt,
   };
 }

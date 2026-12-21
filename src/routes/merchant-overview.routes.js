@@ -3,6 +3,11 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail } from "../lib/merchant-auth.js";
+import {
+  loadStaffAccess,
+  requireStaffPermission,
+  staffHas,
+} from "../lib/staff-access.js";
 import { publicShopChannels } from "../lib/shop-channels.js";
 import {
   openingHoursToJson,
@@ -25,7 +30,7 @@ import {
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant", "staff"), loadStaffAccess);
 
 function startOfToday() {
   const d = new Date();
@@ -78,7 +83,7 @@ function accumulateOrder(bucket, order) {
  * GET /api/merchant/overview
  * Dashboard: today sales, week/month P&L series, active orders, low stock.
  */
-router.get("/overview", async (req, res) => {
+router.get("/overview", requireStaffPermission("overview"), async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
@@ -511,7 +516,23 @@ router.patch("/shop", async (req, res) => {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
     if (req.user.role === "staff") {
-      return fail(res, 403, "Shop owner only");
+      if (!staffHas(req, "storeStyle") || req.body.storeStyle == null) {
+        return fail(res, 403, "Shop owner only");
+      }
+      const shop = await prisma.shop.update({
+        where: { id: shopId },
+        data: { storeStyleJson: storeStyleToJson(req.body.storeStyle) },
+        include: { features: true },
+      });
+      const ch = publicShopChannels(shop.features);
+      return ok(res, {
+        ...withNormalizedShopMedia(shop, req),
+        storeStyle: parseStoreStyle(shop.storeStyleJson),
+        websitePublished: Boolean(shop.websitePublished),
+        aboutText: shop.aboutText ?? "",
+        openingHours: parseOpeningHours(shop.openingHoursJson),
+        listingMode: ch.listingMode,
+      });
     }
 
     const allowed = [

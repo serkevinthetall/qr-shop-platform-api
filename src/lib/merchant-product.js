@@ -66,6 +66,7 @@ const buyerProductScalars = {
   sellOnMarketplace: true,
   sellOnApp: true,
   updatedAt: true,
+  createdAt: true,
   viewsWebsite: true,
   viewsApp: true,
   viewsQr: true,
@@ -958,7 +959,13 @@ export async function syncFamilyProductMedia(shopId, existing, body) {
   try {
     siblings = await prisma.product.findMany({
       where: { shopId, templateId, id: { not: existing.id } },
-      select: { id: true, imageUrl: true, galleryJson: true },
+      select: {
+        id: true,
+        imageUrl: true,
+        galleryJson: true,
+        createdAt: true,
+        templateId: true,
+      },
     });
   } catch {
     return;

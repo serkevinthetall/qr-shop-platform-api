@@ -7,7 +7,7 @@ import { shopIdOrFail, requireShopOwner } from "../lib/merchant-auth.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant"));
 
 async function assertCouponsModule(shopId, res) {
   const features = await prisma.shopFeatures.findUnique({ where: { shopId } });

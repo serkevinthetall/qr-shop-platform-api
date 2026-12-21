@@ -4,6 +4,10 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import {
+  loadStaffAccess,
+  requireStaffPermission,
+} from "../lib/staff-access.js";
+import {
   enrichZones,
   packZonesJson,
   parseExpressStates,
@@ -13,7 +17,12 @@ import { publicTownship } from "../lib/township.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(
+  requireAuth,
+  requireRole("merchant", "staff"),
+  loadStaffAccess,
+  requireStaffPermission("delivery"),
+);
 
 function shopIdOrFail(req, res) {
   if (!req.user.shopId) {
@@ -166,8 +175,8 @@ router.put("/delivery", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (req.user.role === "staff") {
-      return fail(res, 403, "Staff cannot change delivery zones");
+    if (req.user.role === "staff" && !req.staffPermissions?.delivery) {
+      return fail(res, 403, "Staff access denied");
     }
 
     const parsed = saveSchema.safeParse(req.body);

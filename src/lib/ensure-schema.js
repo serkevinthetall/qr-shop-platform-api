@@ -26,6 +26,7 @@ let orderStageEventsReady = false;
 let customerActivityJsonReady = false;
 let mallRankingSchemaReady = false;
 let productMediaReady = false;
+let staffPermissionsReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -1087,6 +1088,29 @@ export async function ensureMallRankingSchema() {
   mallRankingSchemaReady = true;
 }
 
+/** Staff access JSON on User — Hostinger may lack prisma db push. */
+export async function ensureStaffPermissionsColumn() {
+  if (staffPermissionsReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`User\`
+      ADD COLUMN \`staffPermissionsJson\` TEXT NULL
+    `);
+    console.log("ensure-schema: added User.staffPermissionsJson");
+  } catch (err) {
+    if (isDupColumn(err)) {
+      /* already migrated */
+    } else {
+      console.warn(
+        "ensure-schema: staffPermissionsJson",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  staffPermissionsReady = true;
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -1116,5 +1140,6 @@ export async function ensureSchemaPatches() {
     ensureOrderStageEventsTable().catch(() => {}),
     ensureCustomerActivityJsonColumn().catch(() => {}),
     ensureMallRankingSchema().catch(() => {}),
+    ensureStaffPermissionsColumn().catch(() => {}),
   ]);
 }

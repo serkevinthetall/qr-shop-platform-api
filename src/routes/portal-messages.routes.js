@@ -8,6 +8,10 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail } from "../lib/merchant-auth.js";
+import {
+  loadStaffAccess,
+  requireStaffPermission,
+} from "../lib/staff-access.js";
 import { publishMessageEvent } from "../lib/realtime.js";
 
 const createSchema = z.object({
@@ -202,7 +206,12 @@ adminPortalRouter.post("/threads/:id/read", async (req, res) => {
 
 /** Merchant router — /api/merchant/portal/... */
 export const merchantPortalRouter = Router();
-merchantPortalRouter.use(requireAuth, requireRole("merchant", "staff"));
+merchantPortalRouter.use(
+  requireAuth,
+  requireRole("merchant", "staff"),
+  loadStaffAccess,
+  requireStaffPermission("messages"),
+);
 
 merchantPortalRouter.get("/threads", async (req, res) => {
   try {

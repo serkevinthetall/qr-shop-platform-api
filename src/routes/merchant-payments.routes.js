@@ -4,11 +4,21 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail, requireShopOwner } from "../lib/merchant-auth.js";
+import {
+  loadStaffAccess,
+  requireOwnerOrStaffPermission,
+  requireStaffPermission,
+} from "../lib/staff-access.js";
 import { listPlatformPayments } from "../lib/platform-payments.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(
+  requireAuth,
+  requireRole("merchant", "staff"),
+  loadStaffAccess,
+  requireStaffPermission("payments"),
+);
 
 function publicPayment(row, meta) {
   return {
@@ -70,7 +80,7 @@ router.put("/payments", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (!requireShopOwner(req, res)) return;
+    if (!requireOwnerOrStaffPermission(req, res, "payments")) return;
 
     const catalog = await listPlatformPayments({ activeOnly: true });
     const allowed = new Set(catalog.map((m) => m.id));
@@ -122,7 +132,7 @@ router.patch("/payments/:method", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (!requireShopOwner(req, res)) return;
+    if (!requireOwnerOrStaffPermission(req, res, "payments")) return;
 
     const method = String(req.params.method || "")
       .trim()

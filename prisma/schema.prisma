@@ -102,7 +102,7 @@ model User {
   address      String?
   /** Default township id (mirrors default BuyerAddress.townshipId) */
   townshipId   String?
-  /** Password for buyers/merchants/admins; PIN for staff */
+  /** Password for buyers/merchants/admins/staff */
   passwordHash String
   /**
    * Buyer App password login.

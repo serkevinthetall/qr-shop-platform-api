@@ -1,5 +1,7 @@
 # QR Shop Platform API
 
+Read [ARCHITECTURE.md](./ARCHITECTURE.md) first. It is the shared platform map for Marketplace, QR App, Merchant, Admin, and Platform API.
+
 Backend for **Marketplace · Merchant · Admin**.  
 **Hostinger MySQL** · photos on **Hostinger disk** (`UPLOAD_DIR` → `/uploads`).
 
@@ -12,7 +14,7 @@ Auth + mall channels: registered logins, one-time buyer QR, shop modes **b2c / b
 | `super_admin` | Admin | Email + password |
 | `admin` | Admin | Email + password |
 | `merchant` | Merchant | Email/phone + password |
-| `staff` | Merchant | Phone + PIN |
+| `staff` | Merchant | Email/phone + password (same Merchant login) |
 | `buyer` | Marketplace | Phone + password + **address** on register |
 | One-time guest | Marketplace / QR | **No User** — QR → guest JWT |
 

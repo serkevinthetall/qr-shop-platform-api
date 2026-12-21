@@ -49,7 +49,10 @@ import { prisma } from "./lib/prisma.js";
 import { realtimeClientCount } from "./lib/realtime.js";
 import { ensureUploadDirs, uploadsRoot } from "./lib/uploads.js";
 import { seedUploadsDir } from "./lib/media-url.js";
-import { ensureSchemaPatches } from "./lib/ensure-schema.js";
+import {
+  ensureSchemaPatches,
+  ensureStaffPermissionsColumn,
+} from "./lib/ensure-schema.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -296,20 +299,33 @@ app.use((err, _req, res, _next) => {
 
 const port = Number(process.env.PORT) || 4100;
 
-if (!process.env.VERCEL && process.env.NODE_ENV !== "test") {
-  const server = app.listen(port, () => {
-    console.log(`QR Shop Platform API → http://localhost:${port}`);
-    console.log(`GET  http://localhost:${port}/health`);
-    console.log(`POST http://localhost:${port}/api/auth/login`);
-    console.log(`Storage → disk ${uploadsRoot()}`);
-    void ensureSchemaPatches();
-  });
-  /** Hostinger / nginx often cuts at 60s — keep Node sockets alive longer for uploads/saves. */
-  server.setTimeout(120_000);
-  server.headersTimeout = 125_000;
-  server.requestTimeout = 120_000;
-} else {
+async function prepareSchema() {
+  try {
+    await ensureStaffPermissionsColumn();
+  } catch (err) {
+    console.warn(
+      "staff permissions column",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
   void ensureSchemaPatches();
+}
+
+if (!process.env.VERCEL && process.env.NODE_ENV !== "test") {
+  void prepareSchema().finally(() => {
+    const server = app.listen(port, () => {
+      console.log(`QR Shop Platform API → http://localhost:${port}`);
+      console.log(`GET  http://localhost:${port}/health`);
+      console.log(`POST http://localhost:${port}/api/auth/login`);
+      console.log(`Storage → disk ${uploadsRoot()}`);
+    });
+    /** Hostinger / nginx often cuts at 60s — keep Node sockets alive longer for uploads/saves. */
+    server.setTimeout(120_000);
+    server.headersTimeout = 125_000;
+    server.requestTimeout = 120_000;
+  });
+} else {
+  void prepareSchema();
 }
 
 export default app;

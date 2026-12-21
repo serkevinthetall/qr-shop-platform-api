@@ -154,6 +154,7 @@ export function toMallProduct(p, priceListState = null) {
     },
     displayOnly: Boolean(priced.displayOnly),
     updatedAt: p.updatedAt?.toISOString?.() ?? p.updatedAt,
+    createdAt: p.createdAt?.toISOString?.() ?? p.createdAt,
   };
 }
 

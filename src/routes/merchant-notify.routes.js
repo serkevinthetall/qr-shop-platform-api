@@ -6,11 +6,12 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail } from "../lib/merchant-auth.js";
+import { loadStaffAccess, requireStaffPermission } from "../lib/staff-access.js";
 import { ensureMerchantNotifyTables } from "../lib/ensure-schema.js";
 import { sendMerchantTestPush } from "../lib/merchant-notify.js";
 
 const router = Router();
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant", "staff"), loadStaffAccess);
 
 function newId(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -147,7 +148,7 @@ router.post("/notifications/test-push", async (req, res) => {
 });
 
 /** GET /api/merchant/notifications */
-router.get("/notifications", async (req, res) => {
+router.get("/notifications", requireStaffPermission("notifications"), async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
@@ -192,7 +193,7 @@ router.get("/notifications", async (req, res) => {
 });
 
 /** POST /api/merchant/notifications/mark-read */
-router.post("/notifications/mark-read", async (req, res) => {
+router.post("/notifications/mark-read", requireStaffPermission("notifications"), async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;

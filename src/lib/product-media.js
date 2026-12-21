@@ -69,9 +69,81 @@ function coverOf(existing) {
   return String(existing?.imageUrl || "").trim();
 }
 
-/** Shared family cover: gallery first, else the photo most variants still use. */
+function createdMs(row) {
+  const raw = row?.createdAt;
+  const t = raw instanceof Date ? raw.getTime() : Date.parse(String(raw || ""));
+  return Number.isFinite(t) ? t : NaN;
+}
+
+function skuIdOf(row) {
+  return String(row?.id || row?.productId || "").trim();
+}
+
+function isPrismaCuid(id) {
+  return /^c[a-z0-9]{24}$/.test(id);
+}
+
+function retailOf(row) {
+  const n = Number(row?.priceB2cKs ?? row?.priceKs ?? NaN);
+  return Number.isFinite(n) && n > 0 ? n : Number.POSITIVE_INFINITY;
+}
+
+/** Older / original first. A newly saved variant stays later. */
+function compareFamilyAge(a, b) {
+  const ta = createdMs(a);
+  const tb = createdMs(b);
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+  if (Number.isFinite(ta) && !Number.isFinite(tb)) return -1;
+  if (!Number.isFinite(ta) && Number.isFinite(tb)) return 1;
+  const ia = skuIdOf(a);
+  const ib = skuIdOf(b);
+  const aCuid = isPrismaCuid(ia);
+  const bCuid = isPrismaCuid(ib);
+  if (aCuid && bCuid && ia !== ib) return ia.localeCompare(ib);
+  if (aCuid !== bCuid) return aCuid ? 1 : -1;
+  return 0;
+}
+
+/** Original / main SKU of a variant family — never a later saved sibling. */
+export function familyOriginalMember(members) {
+  const list = Array.isArray(members) ? members.filter(Boolean) : [];
+  if (!list.length) return null;
+  const tid = String(
+    list.find((m) => String(m?.templateId || "").trim())?.templateId || "",
+  ).trim();
+  if (tid.startsWith("tmpl-")) {
+    const originId = tid.slice("tmpl-".length);
+    const hit = list.find((m) => skuIdOf(m) === originId);
+    if (hit) return hit;
+  }
+  const ranked = [...list].sort(compareFamilyAge);
+  const best = ranked[0];
+  const tied = ranked.filter((m) => compareFamilyAge(m, best) === 0);
+  if (tied.length <= 1) return best;
+  /** Same-time seed SKUs use random ids — keep the original listing, not a later pack. */
+  return [...tied].sort((a, b) => retailOf(a) - retailOf(b))[0];
+}
+
+export function sortFamilyMembersOriginalFirst(members) {
+  const list = Array.isArray(members) ? [...members] : [];
+  const original = familyOriginalMember(list);
+  if (!original) return list;
+  const rest = list
+    .filter((m) => m !== original)
+    .sort(compareFamilyAge);
+  return [original, ...rest];
+}
+
+/** Shared family cover: original/main gallery first, else the photo most variants still use. */
 export function familySharedCover(members) {
-  const list = Array.isArray(members) ? members : [];
+  const list = sortFamilyMembersOriginalFirst(members);
+  const original = familyOriginalMember(list);
+  const originalGallery = parseGalleryJson(original?.galleryJson);
+  if (originalGallery[0]) return originalGallery[0];
+  const originalUrls = Array.isArray(original?.imageUrls)
+    ? normalizeImageUrls(original.imageUrls)
+    : [];
+  if (originalUrls[0]) return originalUrls[0];
   for (const row of list) {
     const gallery = parseGalleryJson(row?.galleryJson);
     if (gallery[0]) return gallery[0];
@@ -92,7 +164,10 @@ export function familySharedCover(members) {
       bestN = n;
     }
   }
-  return bestN > 1 ? best : photos[0];
+  if (bestN > 1) return best;
+  const originalPhoto = String(original?.imageUrl || "").trim();
+  if (isPersistableMediaUrl(originalPhoto)) return originalPhoto;
+  return photos[0];
 }
 
 /**

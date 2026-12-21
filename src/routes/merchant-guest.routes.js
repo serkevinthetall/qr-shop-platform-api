@@ -13,7 +13,7 @@ import {
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant"));
 
 function shopIdOrFail(req, res) {
   if (!req.user.shopId) {

@@ -4,6 +4,10 @@ import { prisma } from "../lib/prisma.js";
 import { ok, fail, failInsufficientStock } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail } from "../lib/merchant-auth.js";
+import {
+  loadStaffAccess,
+  requireStaffPermission,
+} from "../lib/staff-access.js";
 import { normalizePhone } from "../lib/phone.js";
 import { unitPriceForChannel } from "../lib/mall-product.js";
 import { publishOrderEvent } from "../lib/realtime.js";
@@ -11,7 +15,12 @@ import { allocateOrderCode } from "../lib/order-code.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(
+  requireAuth,
+  requireRole("merchant", "staff"),
+  loadStaffAccess,
+  requireStaffPermission("pos"),
+);
 
 async function assertPosModule(shopId, res) {
   const features = await prisma.shopFeatures.findUnique({ where: { shopId } });

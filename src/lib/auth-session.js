@@ -1,6 +1,8 @@
 import { signToken } from "../middlewares/auth.middleware.js";
+import { attachStaffPermissions, publicStaffPermissions } from "./staff-access.js";
 
-export function publicUser(u, addresses = undefined) {
+export async function publicUser(u, addresses = undefined) {
+  const user = await attachStaffPermissions(u);
   const list = addresses?.map((a) => ({
     id: a.id,
     label: a.label,
@@ -10,23 +12,26 @@ export function publicUser(u, addresses = undefined) {
     isDefault: a.isDefault,
   }));
   return {
-    id: u.id,
-    role: u.role,
-    name: u.name,
-    phone: u.phone,
-    email: u.email,
+    id: user.id,
+    role: user.role,
+    name: user.name,
+    phone: user.phone,
+    email: user.email,
     /** Default delivery line (AuthUser.location) */
-    address: u.address ?? null,
-    location: u.address ?? null,
-    townshipId: u.townshipId ?? null,
-    shopId: u.shopId,
-    active: u.active !== false,
+    address: user.address ?? null,
+    location: user.address ?? null,
+    townshipId: user.townshipId ?? null,
+    shopId: user.shopId,
+    active: user.active !== false,
+    ...(user.role === "staff"
+      ? { permissions: publicStaffPermissions(user) }
+      : {}),
     ...(list ? { addresses: list } : {}),
   };
 }
 
 /** Registered account JWT (buyer / merchant / staff / admin / super_admin) */
-export function issueSession(user, addresses = undefined, extras = {}) {
+export async function issueSession(user, addresses = undefined, extras = {}) {
   const token = signToken(
     {
       kind: "user",
@@ -43,7 +48,7 @@ export function issueSession(user, addresses = undefined, extras = {}) {
   );
   return {
     token,
-    user: publicUser(user, addresses ?? user.addresses),
+    user: await publicUser(user, addresses ?? user.addresses),
     ...(extras.jti ? { sessionId: extras.jti } : {}),
   };
 }

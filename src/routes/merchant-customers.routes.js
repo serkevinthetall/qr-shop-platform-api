@@ -6,6 +6,10 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
+import {
+  loadStaffAccess,
+  requireStaffPermission,
+} from "../lib/staff-access.js";
 import { normalizePhone } from "../lib/phone.js";
 import {
   assertCustomerActivityInput,
@@ -22,7 +26,12 @@ import {
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(
+  requireAuth,
+  requireRole("merchant", "staff"),
+  loadStaffAccess,
+  requireStaffPermission("customers"),
+);
 
 function shopIdOrFail(req, res) {
   if (!req.user.shopId) {

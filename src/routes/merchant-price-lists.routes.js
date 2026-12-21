@@ -18,7 +18,7 @@ import {
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant"));
 
 async function assertPriceListsReady(res) {
   try {

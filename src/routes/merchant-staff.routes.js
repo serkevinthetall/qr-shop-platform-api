@@ -6,55 +6,65 @@ import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
 import { shopIdOrFail, requireShopOwner } from "../lib/merchant-auth.js";
 import { normalizePhone } from "../lib/phone.js";
+import {
+  attachStaffPermissions,
+  attachStaffPermissionsList,
+  loadStaffAccess,
+  parseStaffPermissions,
+  writeStaffPermissionsJson,
+} from "../lib/staff-access.js";
+import { ensureStaffPermissionsColumn } from "../lib/ensure-schema.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant", "staff"), loadStaffAccess);
 
 function publicStaff(u) {
   return {
     id: u.id,
     name: u.name,
+    email: u.email,
     phone: u.phone,
     active: u.active !== false,
+    permissions: parseStaffPermissions(u.staffPermissionsJson),
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
   };
 }
 
-async function assertStaffModule(shopId, res) {
-  const features = await prisma.shopFeatures.findUnique({ where: { shopId } });
-  if (!features?.staffEnabled) {
-    fail(res, 403, "Staff module is off — enable it in Modules");
-    return false;
-  }
-  return true;
+function normalizeEmail(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase();
 }
 
-/** GET /api/merchant/staff — roster */
+const createSchema = z.object({
+  name: z.string().min(1),
+  email: z.string().email(),
+  phone: z.string().min(6),
+  password: z.string().min(4),
+  active: z.boolean().optional(),
+  permissions: z.record(z.boolean()).optional(),
+});
+
+/** GET /api/merchant/staff — roster (owner) */
 router.get("/staff", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (!(await assertStaffModule(shopId, res))) return;
+    if (!requireShopOwner(req, res)) return;
+    await ensureStaffPermissionsColumn().catch(() => {});
 
     const rows = await prisma.user.findMany({
       where: { shopId, role: "staff" },
       orderBy: { name: "asc" },
     });
+    await attachStaffPermissionsList(rows);
     return ok(res, rows.map(publicStaff));
   } catch (err) {
     console.error("merchant staff list", err);
     return fail(res, 500, "Could not load staff", "db_error");
   }
-});
-
-const createSchema = z.object({
-  name: z.string().min(1),
-  phone: z.string().min(6),
-  /** 4–8 digit PIN stored as passwordHash */
-  pin: z.string().min(4).max(8),
-  active: z.boolean().optional(),
 });
 
 /** POST /api/merchant/staff — add staff (owner) */
@@ -63,28 +73,36 @@ router.post("/staff", async (req, res) => {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
     if (!requireShopOwner(req, res)) return;
-    if (!(await assertStaffModule(shopId, res))) return;
+    await ensureStaffPermissionsColumn().catch(() => {});
 
     const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return fail(res, 400, "Invalid staff payload");
+    if (!parsed.success) {
+      return fail(res, 400, "Name, email, phone, and password are required");
+    }
 
     const phone = normalizePhone(parsed.data.phone);
-    const taken = await prisma.user.findFirst({
+    const email = normalizeEmail(parsed.data.email);
+    const phoneTaken = await prisma.user.findFirst({
       where: { OR: [{ phone }, { phone: parsed.data.phone }] },
     });
-    if (taken) return fail(res, 409, "Phone already registered");
+    if (phoneTaken) return fail(res, 409, "Phone already registered");
+    const emailTaken = await prisma.user.findFirst({ where: { email } });
+    if (emailTaken) return fail(res, 409, "Email already registered");
 
-    const passwordHash = await bcrypt.hash(parsed.data.pin, 10);
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
     const row = await prisma.user.create({
       data: {
         role: "staff",
         name: parsed.data.name.trim(),
+        email,
         phone,
         passwordHash,
         shopId,
         active: parsed.data.active !== false,
       },
     });
+    await writeStaffPermissionsJson(row.id, parsed.data.permissions);
+    await attachStaffPermissions(row);
     return ok(res.status(201), publicStaff(row));
   } catch (err) {
     console.error("merchant staff create", err);
@@ -92,13 +110,13 @@ router.post("/staff", async (req, res) => {
   }
 });
 
-/** PATCH /api/merchant/staff/:id — name / active / pin */
+/** PATCH /api/merchant/staff/:id — name / email / phone / active / password / permissions */
 router.patch("/staff/:id", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
     if (!requireShopOwner(req, res)) return;
-    if (!(await assertStaffModule(shopId, res))) return;
+    await ensureStaffPermissionsColumn().catch(() => {});
 
     const existing = await prisma.user.findFirst({
       where: { id: req.params.id, shopId, role: "staff" },
@@ -106,23 +124,57 @@ router.patch("/staff/:id", async (req, res) => {
     if (!existing) return fail(res, 404, "Staff not found");
 
     const data = {};
-    if (req.body.name != null) data.name = String(req.body.name).trim();
-    if (typeof req.body.active === "boolean") data.active = req.body.active;
-    if (req.body.pin != null) {
-      const pin = String(req.body.pin);
-      if (pin.length < 4 || pin.length > 8) {
-        return fail(res, 400, "PIN must be 4–8 characters");
-      }
-      data.passwordHash = await bcrypt.hash(pin, 10);
+    if (req.body.name != null) {
+      const name = String(req.body.name).trim();
+      if (!name) return fail(res, 400, "Enter a name");
+      data.name = name;
     }
-    if (Object.keys(data).length === 0) {
+    if (typeof req.body.active === "boolean") data.active = req.body.active;
+    if (req.body.email != null) {
+      const email = normalizeEmail(req.body.email);
+      if (!email.includes("@")) return fail(res, 400, "Enter a valid email");
+      const taken = await prisma.user.findFirst({
+        where: { email, NOT: { id: existing.id } },
+      });
+      if (taken) return fail(res, 409, "Email already registered");
+      data.email = email;
+    }
+    if (req.body.phone != null) {
+      const phone = normalizePhone(req.body.phone);
+      if (!phone || phone.replace(/\D/g, "").length < 6) {
+        return fail(res, 400, "Enter a valid phone number");
+      }
+      const taken = await prisma.user.findFirst({
+        where: {
+          OR: [{ phone }, { phone: String(req.body.phone) }],
+          NOT: { id: existing.id },
+        },
+      });
+      if (taken) return fail(res, 409, "Phone already registered");
+      data.phone = phone;
+    }
+    if (req.body.password != null && String(req.body.password).trim()) {
+      const password = String(req.body.password);
+      if (password.length < 4) {
+        return fail(res, 400, "Password must be at least 4 characters");
+      }
+      data.passwordHash = await bcrypt.hash(password, 10);
+    }
+    if (Object.keys(data).length === 0 && req.body.permissions == null) {
       return fail(res, 400, "Nothing to update");
     }
 
-    const row = await prisma.user.update({
-      where: { id: existing.id },
-      data,
-    });
+    const row =
+      Object.keys(data).length === 0
+        ? existing
+        : await prisma.user.update({
+            where: { id: existing.id },
+            data,
+          });
+    if (req.body.permissions != null) {
+      await writeStaffPermissionsJson(existing.id, req.body.permissions);
+    }
+    await attachStaffPermissions(row);
     return ok(res, publicStaff(row));
   } catch (err) {
     console.error("merchant staff patch", err);
@@ -136,7 +188,6 @@ router.delete("/staff/:id", async (req, res) => {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
     if (!requireShopOwner(req, res)) return;
-    if (!(await assertStaffModule(shopId, res))) return;
 
     const existing = await prisma.user.findFirst({
       where: { id: req.params.id, shopId, role: "staff" },
@@ -153,6 +204,7 @@ router.delete("/staff/:id", async (req, res) => {
       where: { id: existing.id },
       data: { active: false },
     });
+    await attachStaffPermissions(row);
     return ok(res, publicStaff(row));
   } catch (err) {
     console.error("merchant staff delete", err);

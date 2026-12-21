@@ -30,6 +30,11 @@ import {
 } from "../lib/admin-view-otp.js";
 import { findAdminProducts, findBuyerProducts } from "../lib/merchant-product.js";
 import {
+  attachStaffPermissionsList,
+  parseStaffPermissions,
+} from "../lib/staff-access.js";
+import { ensureStaffPermissionsColumn } from "../lib/ensure-schema.js";
+import {
   applyMallRankDraft,
   loadMallRankingConfig,
   mallBuyerCatalogWhere,
@@ -59,9 +64,39 @@ import {
 
 const router = Router();
 
-function withSubscription(shop) {
+async function withSubscription(shop) {
+  if (shop?.users) await attachStaffPermissionsList(shop.users);
   if (!shop || typeof shop !== "object") return shop;
-  return { ...shop, subscription: subscriptionPayload(shop) };
+  const users = Array.isArray(shop.users) ? shop.users : [];
+  const owner =
+    users.find((u) => u.role === "merchant") ||
+    users.find((u) => u.role !== "staff") ||
+    null;
+  const staff = users
+    .filter((u) => u.role === "staff")
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      phone: u.phone,
+      active: u.active !== false,
+      permissions: parseStaffPermissions(u.staffPermissionsJson),
+    }));
+  return {
+    ...shop,
+    users: owner
+      ? [
+          {
+            id: owner.id,
+            name: owner.name,
+            email: owner.email,
+            phone: owner.phone,
+          },
+        ]
+      : [],
+    staff,
+    subscription: subscriptionPayload(shop),
+  };
 }
 
 router.use(requireAuth, requireRole("admin"));
@@ -160,12 +195,20 @@ router.get("/activity", async (req, res) => {
 /** GET /api/admin/merchants — all shops for review */
 router.get("/merchants", async (_req, res) => {
   try {
+    await ensureStaffPermissionsColumn().catch(() => {});
     const shops = await prisma.shop.findMany({
       orderBy: { createdAt: "desc" },
       include: {
         users: {
-          where: { role: "merchant" },
-          select: { id: true, name: true, email: true, phone: true },
+          where: { role: { in: ["merchant", "staff"] } },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            role: true,
+            active: true,
+          },
         },
         _count: { select: { products: true, orders: true } },
       },
@@ -180,8 +223,15 @@ router.get("/merchants", async (_req, res) => {
             data: approvalSubscriptionData(shop),
             include: {
               users: {
-                where: { role: "merchant" },
-                select: { id: true, name: true, email: true, phone: true },
+                where: { role: { in: ["merchant", "staff"] } },
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  phone: true,
+                  role: true,
+                  active: true,
+                },
               },
               _count: { select: { products: true, orders: true } },
             },
@@ -192,7 +242,7 @@ router.get("/merchants", async (_req, res) => {
         }
       }),
     );
-    return ok(res, healed.map(withSubscription));
+    return ok(res, await Promise.all(healed.map(withSubscription)));
   } catch (err) {
     console.error("admin merchants", err);
     return fail(res, 500, "Could not load merchants", "db_error");
@@ -292,14 +342,21 @@ router.post("/merchants", async (req, res) => {
       },
       include: {
         users: {
-          where: { role: "merchant" },
-          select: { id: true, name: true, email: true, phone: true },
+          where: { role: { in: ["merchant", "staff"] } },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            role: true,
+            active: true,
+          },
         },
         _count: { select: { products: true, orders: true } },
       },
     });
 
-    return ok(res, withSubscription(shop), { created: true });
+    return ok(res, await withSubscription(shop), { created: true });
   } catch (err) {
     console.error("admin create merchant", err);
     const code = err?.code || "";
@@ -412,7 +469,7 @@ router.patch("/merchants/:shopId", async (req, res) => {
       }),
     ]);
 
-    return ok(res, withSubscription(updatedShop));
+    return ok(res, await withSubscription(updatedShop));
   } catch (err) {
     console.error("admin update merchant", err);
     const code = err?.code || "";
@@ -450,13 +507,20 @@ router.patch("/merchants/:shopId/subscription", async (req, res) => {
       data,
       include: {
         users: {
-          where: { role: "merchant" },
-          select: { id: true, name: true, email: true, phone: true },
+          where: { role: { in: ["merchant", "staff"] } },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            role: true,
+            active: true,
+          },
         },
         _count: { select: { products: true, orders: true } },
       },
     });
-    return ok(res, withSubscription(updated));
+    return ok(res, await withSubscription(updated));
   } catch (err) {
     console.error("admin patch subscription", err);
     return fail(res, 500, "Could not update subscription", "db_error");
@@ -494,13 +558,20 @@ router.post("/merchants/:shopId/subscription/activate", async (req, res) => {
       data,
       include: {
         users: {
-          where: { role: "merchant" },
-          select: { id: true, name: true, email: true, phone: true },
+          where: { role: { in: ["merchant", "staff"] } },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            role: true,
+            active: true,
+          },
         },
         _count: { select: { products: true, orders: true } },
       },
     });
-    return ok(res, withSubscription(updated));
+    return ok(res, await withSubscription(updated));
   } catch (err) {
     console.error("admin activate subscription", err);
     return fail(res, 500, "Could not activate subscription", "db_error");
@@ -1632,7 +1703,7 @@ router.post("/accounts/:userId/open-shop", async (req, res) => {
     }
 
     const { issueSession } = await import("../lib/auth-session.js");
-    const session = issueSession(target, undefined, {
+    const session = await issueSession(target, undefined, {
       impersonatedBy: adminUserId,
       expiresIn: "1h",
     });

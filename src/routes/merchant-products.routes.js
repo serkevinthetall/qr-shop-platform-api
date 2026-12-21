@@ -3,7 +3,13 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
-import { shopIdOrFail, requireShopOwner } from "../lib/merchant-auth.js";
+import { shopIdOrFail } from "../lib/merchant-auth.js";
+import {
+  loadStaffAccess,
+  requireOwnerOrStaffPermission,
+  requireStaffPermission,
+  staffHas,
+} from "../lib/staff-access.js";
 import {
   loadShopProductById,
   loadShopProducts,
@@ -28,7 +34,7 @@ import { notifyBuyersProductBadge } from "../lib/buyer-notify.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("merchant", "staff"));
+router.use(requireAuth, requireRole("merchant", "staff"), loadStaffAccess);
 router.use(async (_req, _res, next) => {
   try {
     await ensureWholesaleMinQtyColumn();
@@ -77,7 +83,7 @@ async function shopIsCatalogOnly(shopId) {
  * In/out ledger linked to orders + current inventory count (may be negative).
  * Query: ?productId=&q=name|barcode&limit=80
  */
-router.get("/stock-moves", async (req, res) => {
+router.get("/stock-moves", requireStaffPermission("inventory"), async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
@@ -278,7 +284,7 @@ router.post("/products", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (!requireShopOwner(req, res)) return;
+    if (!requireOwnerOrStaffPermission(req, res, "products")) return;
 
     const shop = await prisma.shop.findUnique({ where: { id: shopId } });
     if (!shop) return fail(res, 404, "Shop not found");
@@ -434,12 +440,18 @@ router.post("/products", async (req, res) => {
   }
 });
 
-/** PUT /api/merchant/products/:id — full/partial update (owner only) */
+/** PUT /api/merchant/products/:id — full/partial update */
 router.put("/products/:id", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (!requireShopOwner(req, res)) return;
+    if (!requireOwnerOrStaffPermission(req, res, "products", "promotions")) return;
+    if (req.user?.role === "staff" && !staffHas(req, "products")) {
+      const keys = Object.keys(req.body || {}).filter((k) => k !== "id");
+      if (!keys.length || !keys.every((k) => k === "promotion" || k === "attributes")) {
+        return fail(res, 403, "Staff access denied", "staff_forbidden");
+      }
+    }
 
     const existing = await loadShopProductById(shopId, req.params.id);
     if (!existing) return fail(res, 404, "Product not found");
@@ -581,7 +593,7 @@ router.put("/products/:id", async (req, res) => {
  * PATCH /api/merchant/products/:id/stock
  * Adjust stock: { set } or { delta } (staff may adjust).
  */
-router.patch("/products/:id/stock", async (req, res) => {
+router.patch("/products/:id/stock", requireStaffPermission("inventory"), async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
@@ -630,7 +642,7 @@ router.delete("/products/:id", async (req, res) => {
   try {
     const shopId = shopIdOrFail(req, res);
     if (!shopId) return;
-    if (!requireShopOwner(req, res)) return;
+    if (!requireOwnerOrStaffPermission(req, res, "products")) return;
 
     const existing = await loadShopProductById(shopId, req.params.id);
     if (!existing) return fail(res, 404, "Product not found");

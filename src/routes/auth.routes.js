@@ -84,6 +84,10 @@ function roleAllowed(requested, actual) {
   if (requested === "admin") {
     return actual === "admin" || actual === "super_admin";
   }
+  /** Merchant portal: owner and staff share the same login form. */
+  if (requested === "merchant") {
+    return actual === "merchant" || actual === "staff";
+  }
   return actual === requested;
 }
 
@@ -176,7 +180,7 @@ router.post("/login", async (req, res) => {
     } catch (e) {
       console.warn("auth session create", String(e?.message || e).slice(0, 160));
     }
-    return ok(res, issueSession(user, undefined, jti ? { jti } : {}));
+    return ok(res, await issueSession(user, undefined, jti ? { jti } : {}));
   } catch (err) {
     console.error("login error", err);
     const detail = String(err?.message || err).slice(0, 180);
@@ -248,7 +252,7 @@ router.post("/buyer/one-time", async (req, res) => {
       created = true;
     }
 
-    return ok(res, issueSession(user, user.addresses), { created });
+    return ok(res, await issueSession(user, user.addresses), { created });
   } catch (err) {
     console.error("buyer one-time login error", err);
     return fail(res, 500, "Could not start session", "db_error");
@@ -327,7 +331,7 @@ router.post("/register/buyer", async (req, res) => {
       include: { addresses: true },
     });
     void sendBuyerWelcomeEmail({ to: user.email, name: user.name });
-    return ok(res, issueSession(user, user.addresses), { created: true });
+    return ok(res, await issueSession(user, user.addresses), { created: true });
   } catch (err) {
     console.error("register buyer error", err);
     return fail(res, 500, "Registration failed", "db_error");
@@ -415,7 +419,7 @@ router.post("/register/merchant", async (req, res) => {
     });
 
     // Do not issue a long-lived session that implies they know a password.
-    return ok(res, { ...issueSession(user), shop }, { created: true });
+    return ok(res, { ...(await issueSession(user)), shop }, { created: true });
   } catch (err) {
     console.error("register merchant error", err);
     return fail(res, 500, "Registration failed", "db_error");
@@ -448,14 +452,6 @@ router.post("/change-password", requireAuth, async (req, res) => {
     if (!user || user.active === false) {
       return fail(res, 404, "User not found");
     }
-    if (user.role === "staff") {
-      return fail(
-        res,
-        403,
-        "Staff use a PIN set by the shop owner — change it under Staff",
-        "wrong_role",
-      );
-    }
     const match = await bcrypt.compare(
       parsed.data.currentPassword,
       user.passwordHash,
@@ -483,7 +479,7 @@ router.get("/me", requireAuth, async (req, res) => {
       include: { addresses: { orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] } },
     });
     if (!user) return fail(res, 404, "User not found");
-    return ok(res, { user: publicUser(user, user.addresses) });
+    return ok(res, { user: await publicUser(user, user.addresses) });
   } catch (err) {
     console.error("me error", err);
     return fail(res, 500, "Could not load profile", "db_error");
@@ -529,7 +525,7 @@ router.patch("/me", requireAuth, async (req, res) => {
         ...(email !== undefined ? { email } : {}),
       },
     });
-    return ok(res, { user: publicUser(user) });
+    return ok(res, { user: await publicUser(user) });
   } catch (err) {
     console.error("patch me error", err);
     return fail(res, 500, "Could not update profile", "db_error");
