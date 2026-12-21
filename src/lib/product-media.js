@@ -112,8 +112,20 @@ export function applyProductMediaWrite(existing, body, data) {
   if (hasGallery) {
     const urls = normalizeImageUrls(src.imageUrls);
     data.galleryJson = JSON.stringify(urls);
+    const explicitImage = hasImage
+      ? String(src.imageUrl || "").trim()
+      : "";
     if (!isFamily) {
-      data.imageUrl = urls[0] || null;
+      /**
+       * Solo cover stays Photo 1. An empty gallery must not wipe a sent
+       * imageUrl — create/save can still carry the product photo there.
+       */
+      if (urls[0]) data.imageUrl = urls[0];
+      else if (explicitImage) data.imageUrl = explicitImage;
+      else if (!hasImage) data.imageUrl = data.imageUrl ?? null;
+    } else if (explicitImage) {
+      /** Family SKU keeps its own variant photo. */
+      data.imageUrl = explicitImage;
     } else if (!hasImage && !existing) {
       data.imageUrl = urls[0] || null;
     }
