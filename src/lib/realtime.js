@@ -124,6 +124,19 @@ export function publishMessageEvent(enquiry, action = "updated") {
   });
 }
 
+/** Owner changed staff access / active — staff apps refresh live permissions. */
+export function publishStaffAccessEvent(staffId, shopId, action = "updated") {
+  const topics = [];
+  if (staffId) topics.push(`user:${staffId}`);
+  if (shopId) topics.push(`shop:${shopId}`);
+  publish(topics, {
+    type: "staff",
+    action,
+    staffId: staffId || null,
+    shopId: shopId || null,
+  });
+}
+
 export function realtimeClientCount() {
   return clients.size;
 }

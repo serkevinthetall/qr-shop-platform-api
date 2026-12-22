@@ -27,6 +27,7 @@ let customerActivityJsonReady = false;
 let mallRankingSchemaReady = false;
 let productMediaReady = false;
 let staffPermissionsReady = false;
+let staffActivityReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -1111,6 +1112,33 @@ export async function ensureStaffPermissionsColumn() {
   staffPermissionsReady = true;
 }
 
+/** Per-staff action log for the Merchant Staff dropdown. */
+export async function ensureStaffActivityTable() {
+  if (staffActivityReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`StaffActivity\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`shopId\` VARCHAR(191) NOT NULL,
+        \`staffId\` VARCHAR(191) NOT NULL,
+        \`staffName\` VARCHAR(255) NULL,
+        \`type\` VARCHAR(32) NOT NULL,
+        \`title\` VARCHAR(255) NOT NULL,
+        \`detail\` VARCHAR(1000) NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`StaffActivity_shop_staff_created_idx\` (\`shopId\`, \`staffId\`, \`createdAt\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    staffActivityReady = true;
+  } catch (err) {
+    console.warn(
+      "ensure-schema: StaffActivity",
+      String(err?.message || err).slice(0, 240),
+    );
+  }
+}
+
 export async function ensureSchemaPatches() {
   await Promise.all([
     ensureExpressZonesColumn().catch(() => {}),
@@ -1141,5 +1169,6 @@ export async function ensureSchemaPatches() {
     ensureCustomerActivityJsonColumn().catch(() => {}),
     ensureMallRankingSchema().catch(() => {}),
     ensureStaffPermissionsColumn().catch(() => {}),
+    ensureStaffActivityTable().catch(() => {}),
   ]);
 }

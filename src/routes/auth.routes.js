@@ -478,7 +478,10 @@ router.get("/me", requireAuth, async (req, res) => {
       where: { id: req.user.sub },
       include: { addresses: { orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] } },
     });
-    if (!user) return fail(res, 404, "User not found");
+    if (!user) return fail(res, 401, "Session ended — sign in again", "session_revoked");
+    if (user.role === "staff" && user.active === false) {
+      return fail(res, 401, "Session ended — sign in again", "session_revoked");
+    }
     return ok(res, { user: await publicUser(user, user.addresses) });
   } catch (err) {
     console.error("me error", err);

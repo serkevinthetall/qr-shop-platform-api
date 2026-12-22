@@ -14,6 +14,9 @@ import {
   writeStaffPermissionsJson,
 } from "../lib/staff-access.js";
 import { ensureStaffPermissionsColumn } from "../lib/ensure-schema.js";
+import { listStaffActivity } from "../lib/staff-activity.js";
+import { publishStaffAccessEvent } from "../lib/realtime.js";
+import { revokeAllUserAuthSessions } from "../lib/auth-sessions.js";
 
 const router = Router();
 
@@ -64,6 +67,31 @@ router.get("/staff", async (req, res) => {
   } catch (err) {
     console.error("merchant staff list", err);
     return fail(res, 500, "Could not load staff", "db_error");
+  }
+});
+
+/** GET /api/merchant/staff/:id/activity — what this staff did (owner) */
+router.get("/staff/:id/activity", async (req, res) => {
+  try {
+    const shopId = shopIdOrFail(req, res);
+    if (!shopId) return;
+    if (!requireShopOwner(req, res)) return;
+
+    const staff = await prisma.user.findFirst({
+      where: { id: req.params.id, shopId, role: "staff" },
+      select: { id: true },
+    });
+    if (!staff) return fail(res, 404, "Staff not found");
+
+    const rows = await listStaffActivity({
+      shopId,
+      staffId: staff.id,
+      take: Number(req.query.take) || 100,
+    });
+    return ok(res, rows);
+  } catch (err) {
+    console.error("merchant staff activity", err);
+    return fail(res, 500, "Could not load staff activity", "db_error");
   }
 });
 
@@ -175,6 +203,12 @@ router.patch("/staff/:id", async (req, res) => {
       await writeStaffPermissionsJson(existing.id, req.body.permissions);
     }
     await attachStaffPermissions(row);
+    if (data.active === false) {
+      await revokeAllUserAuthSessions(existing.id);
+      publishStaffAccessEvent(existing.id, shopId, "inactive");
+    } else {
+      publishStaffAccessEvent(existing.id, shopId, "updated");
+    }
     return ok(res, publicStaff(row));
   } catch (err) {
     console.error("merchant staff patch", err);
@@ -196,7 +230,9 @@ router.delete("/staff/:id", async (req, res) => {
 
     const hard = req.query.hard === "1" || req.query.hard === "true";
     if (hard) {
+      await revokeAllUserAuthSessions(existing.id);
       await prisma.user.delete({ where: { id: existing.id } });
+      publishStaffAccessEvent(existing.id, shopId, "removed");
       return ok(res, { id: existing.id, deleted: true });
     }
 
@@ -204,7 +240,9 @@ router.delete("/staff/:id", async (req, res) => {
       where: { id: existing.id },
       data: { active: false },
     });
+    await revokeAllUserAuthSessions(existing.id);
     await attachStaffPermissions(row);
+    publishStaffAccessEvent(existing.id, shopId, "removed");
     return ok(res, publicStaff(row));
   } catch (err) {
     console.error("merchant staff delete", err);

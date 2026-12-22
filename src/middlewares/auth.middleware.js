@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { fail } from "../lib/response.js";
+import { prisma } from "../lib/prisma.js";
 import {
   getAuthSessionStatus,
   healAuthSession,
@@ -54,6 +55,15 @@ export async function requireAuth(req, res, next) {
         }
       } catch (err) {
         console.warn("auth session check", String(err?.message || err).slice(0, 160));
+      }
+    }
+    if (payload.role === "staff" && payload.sub) {
+      const staff = await prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { role: true, active: true },
+      });
+      if (!staff || staff.role !== "staff" || staff.active === false) {
+        return fail(res, 401, "Session ended — sign in again", "session_revoked");
       }
     }
     req.user = payload;

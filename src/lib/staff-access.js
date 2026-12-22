@@ -143,7 +143,7 @@ export async function loadStaffAccess(req, res, next) {
       },
     });
     if (!user || user.active === false) {
-      return fail(res, 403, "This staff account is inactive", "staff_inactive");
+      return fail(res, 401, "Session ended — sign in again", "session_revoked");
     }
     req.staffPermissions = parseStaffPermissions(
       await readStaffPermissionsJson(req.user.sub),
@@ -179,7 +179,7 @@ export async function assertStaffPermission(req, res, ...keys) {
       select: { active: true },
     });
     if (!user || user.active === false) {
-      fail(res, 403, "This staff account is inactive", "staff_inactive");
+      fail(res, 401, "Session ended — sign in again", "session_revoked");
       return false;
     }
     req.staffPermissions = parseStaffPermissions(

@@ -119,6 +119,18 @@ export async function touchAuthSession(jti) {
   }
 }
 
+/** End every device session for this account (staff remove / deactivate). */
+export async function revokeAllUserAuthSessions(userId) {
+  const id = String(userId || "").trim();
+  if (!id) return;
+  await ensureAuthSessionTable();
+  await prisma.$executeRawUnsafe(
+    `UPDATE \`AuthSession\` SET \`revokedAt\` = CURRENT_TIMESTAMP(3)
+     WHERE \`userId\` = ? AND \`revokedAt\` IS NULL`,
+    id,
+  );
+}
+
 export async function revokeAuthSession(id, { userId } = {}) {
   await ensureAuthSessionTable();
   if (userId) {

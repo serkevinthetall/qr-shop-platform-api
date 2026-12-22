@@ -53,6 +53,7 @@ import {
   ensureSchemaPatches,
   ensureStaffPermissionsColumn,
 } from "./lib/ensure-schema.js";
+import { staffWriteLogger } from "./lib/staff-activity.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -246,6 +247,10 @@ app.get("/api", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/auth/guest", guestRoutes);
+app.use(
+  ["/api/merchant", "/api/orders", "/api/uploads", "/api/chat"],
+  staffWriteLogger,
+);
 app.use("/api/merchant", merchantOverviewRoutes);
 app.use("/api/merchant", merchantProductsRoutes);
 app.use("/api/merchant", merchantPaymentsRoutes);
