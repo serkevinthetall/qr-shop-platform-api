@@ -283,21 +283,21 @@ router.get("/", async (req, res) => {
       });
       products = ranked.products;
     } else {
-      const fetchTake = diversify
-        ? Math.min(500, Math.max(limit * 4, limit + 48))
-        : Math.min(500, limit + 24);
-      const fetchSkip = diversify ? 0 : skip;
-      const pair = await Promise.all([
-        countBuyerProductsSafe(where),
-        findBuyerProducts({
+      totalRaw = await countBuyerProductsSafe(where);
+      if (diversify) {
+        /** Load the matching set, mix shops, then page so later pages are not empty. */
+        products = await findBuyerProducts({
           where,
           orderBy: { updatedAt: "desc" },
-          skip: fetchSkip,
-          take: fetchTake,
-        }),
-      ]);
-      totalRaw = pair[0];
-      products = pair[1];
+        });
+      } else {
+        products = await findBuyerProducts({
+          where,
+          orderBy: { updatedAt: "desc" },
+          skip,
+          take: limit,
+        });
+      }
     }
 
     const priceListByShop = await loadPriceListStatesByShopIds(

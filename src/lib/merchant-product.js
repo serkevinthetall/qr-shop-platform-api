@@ -371,7 +371,9 @@ export async function findAdminProducts(opts = {}) {
  * Tries Prisma → ensure column → Prisma → raw SELECT * fallback.
  */
 export async function loadShopProducts(shopId, opts = {}) {
-  const take = Math.min(500, Math.max(1, Number(opts.take) || 500));
+  const takeRaw = Number(opts.take);
+  const take =
+    Number.isFinite(takeRaw) && takeRaw > 0 ? Math.floor(takeRaw) : undefined;
   const activeOnly = opts.activeOnly === true;
   const q = String(opts.q || "").trim();
 
@@ -392,7 +394,7 @@ export async function loadShopProducts(shopId, opts = {}) {
     return prisma.product.findMany({
       where,
       orderBy: [{ updatedAt: "desc" }],
-      take,
+      ...(take != null ? { take } : {}),
     });
   }
 
@@ -420,7 +422,8 @@ export async function loadShopProducts(shopId, opts = {}) {
     const like = `%${q}%`;
     params.push(like, like);
   }
-  sql += ` ORDER BY \`updatedAt\` DESC LIMIT ${take}`;
+  sql += ` ORDER BY \`updatedAt\` DESC`;
+  if (take != null) sql += ` LIMIT ${take}`;
   return prisma.$queryRawUnsafe(sql, ...params);
 }
 

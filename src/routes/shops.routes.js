@@ -235,7 +235,6 @@ router.get("/:id/products", async (req, res) => {
     /** Shop website / Shop QR — published inventory with a category. */
     const allRows = await loadShopProducts(shop.id, {
       activeOnly: true,
-      take: 200,
     });
     const products = (allRows || []).filter((p) => {
       if (!String(p.categoryId || "").trim()) return false;

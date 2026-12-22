@@ -232,7 +232,7 @@ router.get("/products", async (req, res) => {
     const activeOnly = req.query.active === "1" || req.query.active === "true";
     const lowStock = req.query.lowStock === "1" || req.query.lowStock === "true";
 
-    const rows = await loadShopProducts(shopId, { q, activeOnly, take: 500 });
+    const rows = await loadShopProducts(shopId, { q, activeOnly });
     const mapped = (rows || []).map(publicMerchantProduct);
     if (!lowStock) return ok(res, mapped);
     return ok(

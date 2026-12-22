@@ -473,7 +473,6 @@ router.get("/products", requireGuest, async (req, res) => {
         ...sellChannelWhere("own"),
       },
       orderBy: { createdAt: "desc" },
-      take: 200,
     });
 
     const priceListState = await loadShopPriceListState(
