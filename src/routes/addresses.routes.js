@@ -37,7 +37,7 @@ async function syncUserDefault(userId) {
 router.get("/", async (req, res) => {
   const rows = await prisma.buyerAddress.findMany({
     where: { userId: req.user.sub },
-    orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    orderBy: [{ createdAt: "asc" }],
   });
   return ok(res, rows.map(publicAddress));
 });
