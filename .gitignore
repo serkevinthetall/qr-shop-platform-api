@@ -12,6 +12,7 @@ reports/
 uploads/*
 !uploads/.gitkeep
 graphify-out/
+secrets/
 
 .cursor/*
 !.cursor/worktrees.json
