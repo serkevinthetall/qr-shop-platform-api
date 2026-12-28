@@ -75,3 +75,94 @@ export async function recordStockAdjustMove({ shopId, product, prevStock, nextSt
     },
   });
 }
+
+export function stockCountStartedOf(p) {
+  return (
+    p?.stockCountStarted === true ||
+    p?.stockCountStarted === 1 ||
+    p?.stockCountStarted === "1"
+  );
+}
+
+/** First IN when a merchant turns counting On. Qty 0 writes nothing. */
+export async function recordStockCountStart({ shopId, product }) {
+  const qty = Math.max(0, Math.floor(Number(product?.stock) || 0));
+  if (!shopId || !product?.id || qty <= 0) return null;
+  return prisma.stockMove.create({
+    data: {
+      shopId,
+      productId: product.id,
+      productName: String(product.name || "Item").trim() || "Item",
+      qty,
+      direction: "in",
+      reason: "adjust",
+      note: `Start counting · stock ${qty}`,
+    },
+  });
+}
+
+/**
+ * Product PUT ledger:
+ * - Off → On writes starting IN from the saved stock
+ * - already On writes IN/OUT for the stock difference
+ */
+export async function applyProductStockLedger({ shopId, existing, row }) {
+  if (!shopId || !existing || !row) return null;
+  const prevStarted = stockCountStartedOf(existing);
+  const nextStarted = stockCountStartedOf(row);
+  const prevStock = Math.floor(Number(existing.stock) || 0);
+  const nextStock = Math.floor(Number(row.stock) || 0);
+  if (!prevStarted && nextStarted) {
+    return recordStockCountStart({ shopId, product: row });
+  }
+  if (nextStarted && prevStock !== nextStock) {
+    return recordStockAdjustMove({
+      shopId,
+      product: row,
+      prevStock,
+      nextStock,
+    });
+  }
+  return null;
+}
+
+/**
+ * Cancel / checkout rollback: write IN when this order already logged OUT.
+ * Idempotent per orderId.
+ */
+export async function recordOrderStockCancelIn(order) {
+  if (!order?.id || !order.shopId) return { created: 0 };
+  const outCount = await prisma.stockMove.count({
+    where: { orderId: order.id, direction: "out" },
+  });
+  if (outCount <= 0) return { created: 0 };
+  const existing = await prisma.stockMove.count({
+    where: { orderId: order.id, direction: "in", reason: "cancel" },
+  });
+  if (existing > 0) return { created: 0 };
+
+  const lines = order.lines || [];
+  let created = 0;
+  for (const line of lines) {
+    const qty = Math.max(0, Math.floor(Number(line.qty) || 0));
+    if (qty <= 0) continue;
+    const productId = line.productId || null;
+    const productName = String(line.productName || "Item").trim() || "Item";
+    await prisma.stockMove.create({
+      data: {
+        shopId: order.shopId,
+        productId,
+        productName,
+        qty,
+        direction: "in",
+        reason: "cancel",
+        orderId: order.id,
+        note: order.code
+          ? `Cancel ${order.code}`
+          : `Cancel ${order.id.slice(-6)}`,
+      },
+    });
+    created += 1;
+  }
+  return { created };
+}

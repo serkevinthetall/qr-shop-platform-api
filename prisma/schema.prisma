@@ -373,6 +373,11 @@ model Product {
    * “Sell out of stock”). When false, stock ≤ 0 hides from mall + QR App.
    */
   sellWhenOutOfStock Boolean @default(false)
+  /**
+   * When true, stock edits write In / Out. Default Off so existing products
+   * keep selling without a ledger until the merchant starts counting.
+   */
+  stockCountStarted Boolean @default(false)
   /** When true, Overview / Inventory “Low” uses lowStockThreshold. */
   lowStockAlertEnabled Boolean @default(false)
   /** Alert when stock ≤ this (only if lowStockAlertEnabled). */

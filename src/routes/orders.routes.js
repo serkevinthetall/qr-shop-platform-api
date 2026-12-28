@@ -821,6 +821,14 @@ router.post("/checkout", requireAuth, async (req, res) => {
                 data: { stock: { increment: qty } },
               });
             }
+            try {
+              const { recordOrderStockCancelIn } = await import(
+                "../lib/stock-moves.js"
+              );
+              await recordOrderStockCancelIn(full);
+            } catch (e) {
+              console.warn("checkout rollback stock in", e);
+            }
           } catch (rb) {
             console.warn("checkout rollback", rb);
           }
@@ -1316,6 +1324,10 @@ router.patch(
             data: { stock: { increment: qty } },
           });
         }
+        const { recordOrderStockCancelIn } = await import(
+          "../lib/stock-moves.js"
+        );
+        await recordOrderStockCancelIn(updated);
       } catch (e) {
         console.warn("stock restore on cancel", e);
       }

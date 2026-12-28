@@ -20,13 +20,18 @@ import {
 } from "../lib/merchant-product.js";
 import { applyProductMediaWrite } from "../lib/product-media.js";
 import { resolveListingMode } from "../lib/shop-channels.js";
-import { recordStockAdjustMove } from "../lib/stock-moves.js";
+import {
+  applyProductStockLedger,
+  recordStockAdjustMove,
+  stockCountStartedOf,
+} from "../lib/stock-moves.js";
 import {
   ensureAttributesJsonLongText,
   ensureCompareAtB2bKsColumn,
   ensureProductFoodInfoColumn,
   ensureProductMediaColumns,
   ensureSellWhenOutOfStockColumn,
+  ensureStockCountStartedColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
 import { resolveProductBadgeName } from "../lib/product-badges.js";
@@ -60,6 +65,11 @@ router.use(async (_req, _res, next) => {
     await ensureSellWhenOutOfStockColumn();
   } catch {
     /* create/update drop the field if column still missing */
+  }
+  try {
+    await ensureStockCountStartedColumn();
+  } catch {
+    /* counting flag omitted if column still missing */
   }
   try {
     await ensureProductMediaColumns();
@@ -164,6 +174,7 @@ const createSchema = z.object({
   costKs: z.number().int().nonnegative().nullable().optional(),
   stock: z.number().int().nonnegative().optional(),
   sellWhenOutOfStock: z.boolean().optional(),
+  stockCountStarted: z.boolean().optional(),
   lowStockAlertEnabled: z.boolean().optional(),
   lowStockThreshold: z.number().int().nonnegative().optional(),
   categoryId: z.string().min(1, "Category required"),
@@ -369,6 +380,7 @@ router.post("/products", async (req, res) => {
       costKs: data.costKs ?? null,
       stock: data.stock ?? 0,
       sellWhenOutOfStock: data.sellWhenOutOfStock === true,
+      stockCountStarted: data.stockCountStarted === true,
       categoryId,
       badge,
       imageUrl: data.imageUrl ?? null,
@@ -398,17 +410,19 @@ router.post("/products", async (req, res) => {
     try {
       await ensureProductFoodInfoColumn().catch(() => {});
       await ensureSellWhenOutOfStockColumn().catch(() => {});
+      await ensureStockCountStartedColumn().catch(() => {});
       row = await prisma.product.create({ data: createPayload });
     } catch (createErr) {
       const msg = String(createErr?.message || createErr || "");
       const unknownCol =
         createErr?.code === "P2022" ||
         /unknown column/i.test(msg) ||
-        /foodInfoJson|sellWhenOutOfStock|galleryJson|videoUrl/i.test(msg);
+        /foodInfoJson|sellWhenOutOfStock|stockCountStarted|galleryJson|videoUrl/i.test(msg);
       if (!unknownCol) throw createErr;
       const {
         foodInfoJson: _dropFood,
         sellWhenOutOfStock: _dropOos,
+        stockCountStarted: _dropCount,
         galleryJson: _dropGallery,
         videoUrl: _dropVideo,
         ...withoutOptional
@@ -567,6 +581,11 @@ router.put("/products/:id", async (req, res) => {
     }
 
     const row = await updateShopProduct(existing.id, data);
+    try {
+      await applyProductStockLedger({ shopId, existing, row });
+    } catch (e) {
+      console.warn("product stock ledger", e);
+    }
     await syncFamilyProductMedia(shopId, existing, req.body);
     const badgeChanged =
       data.badge !== undefined ||
@@ -617,12 +636,18 @@ router.patch("/products/:id/stock", requireStaffPermission("inventory"), async (
 
     const row = await updateShopProduct(existing.id, { stock: next });
     try {
-      await recordStockAdjustMove({
-        shopId,
-        product: row,
-        prevStock: prev,
-        nextStock: next,
-      });
+      /** Counting Off: still change the number, skip In / Out. Missing flag keeps old ledger writes. */
+      const countingKnown =
+        existing.stockCountStarted !== undefined &&
+        existing.stockCountStarted !== null;
+      if (!countingKnown || stockCountStartedOf(existing)) {
+        await recordStockAdjustMove({
+          shopId,
+          product: row,
+          prevStock: prev,
+          nextStock: next,
+        });
+      }
     } catch (e) {
       console.warn("stock adjust move", e);
     }

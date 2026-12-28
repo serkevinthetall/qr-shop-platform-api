@@ -28,6 +28,7 @@ let mallRankingSchemaReady = false;
 let productMediaReady = false;
 let staffPermissionsReady = false;
 let staffActivityReady = false;
+let stockCountStartedReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -632,6 +633,28 @@ async function backfillSellWhenOutOfStockForExistingOos() {
   }
 }
 
+/** Per-SKU In/Out counting. Default Off for existing products. */
+export async function ensureStockCountStartedColumn() {
+  if (stockCountStartedReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Product\`
+      ADD COLUMN \`stockCountStarted\` BOOLEAN NOT NULL DEFAULT false
+    `);
+    console.log("ensure-schema: added Product.stockCountStarted");
+    stockCountStartedReady = true;
+  } catch (err) {
+    if (isDupColumn(err)) {
+      stockCountStartedReady = true;
+    } else {
+      console.warn(
+        "ensure-schema: stockCountStarted",
+        String(err?.message || err).slice(0, 240),
+      );
+    }
+  }
+}
+
 /** Odoo-style continue-selling when stock is 0. */
 export async function ensureSellWhenOutOfStockColumn() {
   if (sellWhenOutOfStockReady) {
@@ -1159,6 +1182,7 @@ export async function ensureSchemaPatches() {
     ensureProductFoodInfoColumn().catch(() => {}),
     ensureProductMediaColumns().catch(() => {}),
     ensureSellWhenOutOfStockColumn().catch(() => {}),
+    ensureStockCountStartedColumn().catch(() => {}),
     ensureShopSubscriptionColumns().catch(() => {}),
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),
     ensurePriceListsSchema().catch(() => {}),

@@ -2,6 +2,7 @@ import { prisma } from "./prisma.js";
 import {
   ensureProductFoodInfoColumn,
   ensureProductMediaColumns,
+  ensureStockCountStartedColumn,
 } from "./ensure-schema.js";
 import {
   applyProductMediaWrite,
@@ -406,6 +407,7 @@ export async function loadShopProducts(shopId, opts = {}) {
 
   await ensureProductFoodInfoColumn().catch(() => {});
   await ensureProductMediaColumns().catch(() => {});
+  await ensureStockCountStartedColumn().catch(() => {});
 
   try {
     return await viaPrisma();
@@ -429,6 +431,7 @@ export async function loadShopProducts(shopId, opts = {}) {
 
 /** Single product with same schema-mismatch resilience. */
 export async function loadShopProductById(shopId, productId) {
+  await ensureStockCountStartedColumn().catch(() => {});
   async function viaPrisma() {
     return prisma.product.findFirst({
       where: { id: productId, shopId },
@@ -483,6 +486,7 @@ export async function loadShopProductById(shopId, productId) {
 export async function updateShopProduct(productId, data) {
   await ensureProductFoodInfoColumn().catch(() => {});
   await ensureProductMediaColumns().catch(() => {});
+  await ensureStockCountStartedColumn().catch(() => {});
 
   async function run(payload) {
     return prisma.product.update({
@@ -532,6 +536,7 @@ export async function updateShopProduct(productId, data) {
       "foodInfoJson",
       "compareAtB2bKs",
       "sellWhenOutOfStock",
+      "stockCountStarted",
       "galleryJson",
       "videoUrl",
     ];
@@ -582,6 +587,7 @@ async function updateShopProductRaw(productId, data) {
     "costKs",
     "stock",
     "sellWhenOutOfStock",
+    "stockCountStarted",
     "lowStockAlertEnabled",
     "lowStockThreshold",
     "categoryId",
@@ -746,6 +752,10 @@ export function publicMerchantProduct(p) {
     costKs: p.costKs ?? null,
     stock: p.stock,
     sellWhenOutOfStock: sellWhenOutOfStockOf(p),
+    stockCountStarted:
+      p?.stockCountStarted === true ||
+      p?.stockCountStarted === 1 ||
+      p?.stockCountStarted === "1",
     lowStockAlertEnabled: p.lowStockAlertEnabled === true,
     lowStockThreshold: Math.max(0, Math.floor(Number(p.lowStockThreshold) || 5)),
     categoryId: p.categoryId ?? "",
@@ -835,6 +845,9 @@ export function productWriteData(body, { partial = false } = {}) {
   }
   if (typeof body.sellWhenOutOfStock === "boolean") {
     set("sellWhenOutOfStock", body.sellWhenOutOfStock);
+  }
+  if (typeof body.stockCountStarted === "boolean") {
+    set("stockCountStarted", body.stockCountStarted);
   }
   if (typeof body.lowStockAlertEnabled === "boolean") {
     set("lowStockAlertEnabled", body.lowStockAlertEnabled);
