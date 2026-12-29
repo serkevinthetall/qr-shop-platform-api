@@ -28,6 +28,7 @@ let mallRankingSchemaReady = false;
 let productMediaReady = false;
 let staffPermissionsReady = false;
 let staffActivityReady = false;
+let shopStaffLimitReady = false;
 let stockCountStartedReady = false;
 
 function isDupColumn(err) {
@@ -505,6 +506,29 @@ export async function ensureShopSubscriptionColumns() {
     }
   }
   shopSubscriptionReady = true;
+}
+
+/** Admin staff create quota. New shops start at 0. */
+export async function ensureShopStaffLimitColumn() {
+  if (shopStaffLimitReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`Shop\`
+      ADD COLUMN \`staffLimit\` INT NOT NULL DEFAULT 0
+    `);
+    console.log("ensure-schema: added Shop.staffLimit");
+  } catch (err) {
+    if (isDupColumn(err)) {
+      /* already migrated */
+    } else {
+      console.warn(
+        "ensure-schema: Shop.staffLimit",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  shopStaffLimitReady = true;
 }
 
 /** Admin-controlled Merchant maintenance flags on PlatformSettings. */
@@ -1184,6 +1208,7 @@ export async function ensureSchemaPatches() {
     ensureSellWhenOutOfStockColumn().catch(() => {}),
     ensureStockCountStartedColumn().catch(() => {}),
     ensureShopSubscriptionColumns().catch(() => {}),
+    ensureShopStaffLimitColumn().catch(() => {}),
     ensurePlatformSettingsMerchantMaintenance().catch(() => {}),
     ensurePriceListsSchema().catch(() => {}),
     ensureOrderLinePriceMetaColumns().catch(() => {}),

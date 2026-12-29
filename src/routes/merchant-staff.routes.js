@@ -17,6 +17,10 @@ import { ensureStaffPermissionsColumn } from "../lib/ensure-schema.js";
 import { listStaffActivity } from "../lib/staff-activity.js";
 import { publishStaffAccessEvent } from "../lib/realtime.js";
 import { revokeAllUserAuthSessions } from "../lib/auth-sessions.js";
+import {
+  STAFF_LIMIT_MESSAGE,
+  shopHasStaffSlot,
+} from "../lib/staff-limit.js";
 
 const router = Router();
 
@@ -103,6 +107,10 @@ router.post("/staff", async (req, res) => {
     if (!requireShopOwner(req, res)) return;
     await ensureStaffPermissionsColumn().catch(() => {});
 
+    if (!(await shopHasStaffSlot(shopId))) {
+      return fail(res, 403, STAFF_LIMIT_MESSAGE, "staff_limit");
+    }
+
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       return fail(res, 400, "Name, email, phone, and password are required");
@@ -157,7 +165,14 @@ router.patch("/staff/:id", async (req, res) => {
       if (!name) return fail(res, 400, "Enter a name");
       data.name = name;
     }
-    if (typeof req.body.active === "boolean") data.active = req.body.active;
+    if (typeof req.body.active === "boolean") {
+      if (req.body.active === true && existing.active === false) {
+        if (!(await shopHasStaffSlot(shopId))) {
+          return fail(res, 403, STAFF_LIMIT_MESSAGE, "staff_limit");
+        }
+      }
+      data.active = req.body.active;
+    }
     if (req.body.email != null) {
       const email = normalizeEmail(req.body.email);
       if (!email.includes("@")) return fail(res, 400, "Enter a valid email");

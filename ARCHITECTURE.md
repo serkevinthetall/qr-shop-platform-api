@@ -121,6 +121,7 @@ Old production stays compatible.
 - Cover stays on `Product.imageUrl`.
 - Main product: up to 5 photos in `galleryJson` / `imageUrls`, plus 1 video in `videoUrl`.
 - Each variant has one photo on that SKU.
+- Buyer PDP: open the product or choose the main variant to see the main photos; choose another variant to see only that variant photo.
 - Old apps that only read `imageUrl` keep working.
 - Old solo photo becomes main photo 1.
 - Family shared cover is main photo 1.
@@ -189,7 +190,7 @@ Admin controls modules per shop (`PATCH /api/shops/:id/features`). Merchant has 
 
 Admin modules: POS, Barcode, Points, Reviews, Coupons.
 
-Staff belongs to every merchant. It is not an Admin module. The shop owner adds staff with name, email, phone, and password. New staff start with no access. The owner turns pages on per person. Staff sign in on the same Merchant login. Admin merchant detail lists that shop’s staff and their access (view only). Owner-only: Staff roster, shop profile, password, subscription, and price lists.
+Staff belongs to every merchant. It is not an Admin module. Admin sets how many active staff a shop may have (`Shop.staffLimit`). New shops start at 0, so the merchant cannot add staff until Admin raises the limit. The shop owner still adds staff with name, email, phone, and password, within that limit. New staff start with no access. The owner turns pages on per person. Staff sign in on the same Merchant login. Admin merchant detail lists that shop’s staff and their access, and Admin can change the staff limit. Owner-only: Staff roster, shop profile, password, subscription, and price lists.
 
 Always On, not modules:
 

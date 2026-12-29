@@ -33,7 +33,17 @@ import {
   attachStaffPermissionsList,
   parseStaffPermissions,
 } from "../lib/staff-access.js";
-import { ensureStaffPermissionsColumn } from "../lib/ensure-schema.js";
+import {
+  STAFF_LIMIT_MAX,
+  countActiveStaff,
+  parseStaffLimit,
+  readShopStaffLimit,
+} from "../lib/staff-limit.js";
+import { logShopActivity } from "../lib/shop-activity.js";
+import {
+  ensureShopStaffLimitColumn,
+  ensureStaffPermissionsColumn,
+} from "../lib/ensure-schema.js";
 import {
   applyMallRankDraft,
   loadMallRankingConfig,
@@ -82,6 +92,10 @@ async function withSubscription(shop) {
       active: u.active !== false,
       permissions: parseStaffPermissions(u.staffPermissionsJson),
     }));
+  const staffLimitRaw = Number(shop.staffLimit);
+  const staffLimit =
+    Number.isInteger(staffLimitRaw) && staffLimitRaw >= 0 ? staffLimitRaw : 0;
+  const staffCount = staff.filter((u) => u.active !== false).length;
   return {
     ...shop,
     users: owner
@@ -95,6 +109,9 @@ async function withSubscription(shop) {
         ]
       : [],
     staff,
+    staffLimit,
+    staffCount,
+    canCreateStaff: staffCount < staffLimit,
     subscription: subscriptionPayload(shop),
   };
 }
@@ -196,6 +213,7 @@ router.get("/activity", async (req, res) => {
 router.get("/merchants", async (_req, res) => {
   try {
     await ensureStaffPermissionsColumn().catch(() => {});
+    await ensureShopStaffLimitColumn().catch(() => {});
     const shops = await prisma.shop.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -484,6 +502,63 @@ const subscriptionPatchSchema = z.object({
   plan: z.enum(["trial", "premium"]).nullable().optional(),
   status: z.enum(["none", "active", "due", "canceled"]).optional(),
   expiresAt: z.string().nullable().optional(),
+});
+
+/**
+ * PATCH /api/admin/merchants/:shopId/staff-limit
+ * Set how many active staff this shop may have. Default for new shops is 0.
+ */
+router.patch("/merchants/:shopId/staff-limit", async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "").trim();
+    if (!shopId) return fail(res, 400, "shopId required");
+    const staffLimit = parseStaffLimit(req.body?.staffLimit);
+    if (staffLimit == null) {
+      return fail(
+        res,
+        400,
+        `Staff limit must be a whole number from 0 to ${STAFF_LIMIT_MAX}`,
+        "validation_error",
+      );
+    }
+    const shop = await prisma.shop.findUnique({ where: { id: shopId } });
+    if (!shop) return fail(res, 404, "Shop not found");
+
+    const previous = await readShopStaffLimit(shopId);
+    const updated = await prisma.shop.update({
+      where: { id: shopId },
+      data: { staffLimit },
+      include: {
+        users: {
+          where: { role: { in: ["merchant", "staff"] } },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            role: true,
+            active: true,
+          },
+        },
+        _count: { select: { products: true, orders: true } },
+      },
+    });
+    const staffCount = await countActiveStaff(shopId);
+    void logShopActivity({
+      type: "staff_limit",
+      shopId,
+      shopName: updated.name,
+      title: "Staff limit updated",
+      detail: `Staff limit ${previous} → ${staffLimit} (${staffCount} active staff)`,
+      actorName: req.user?.name || "Admin",
+      actorEmail: req.user?.email || null,
+      meta: { previous, staffLimit, staffCount },
+    });
+    return ok(res, await withSubscription(updated));
+  } catch (err) {
+    console.error("admin patch staff limit", err);
+    return fail(res, 500, "Could not update staff limit", "db_error");
+  }
 });
 
 /**

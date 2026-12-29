@@ -27,6 +27,7 @@ import {
   resolveSubscription,
   subscriptionPayload,
 } from "../lib/shop-subscription.js";
+import { shopStaffQuota } from "../lib/staff-limit.js";
 
 const router = Router();
 
@@ -430,6 +431,7 @@ router.get("/shop", async (req, res) => {
         showBoth: ch.b2cEnabled && ch.b2bEnabled,
       },
       subscription: subscriptionPayload(shop),
+      ...(await shopStaffQuota(shopId)),
     });
   } catch (err) {
     console.error("merchant shop get", err);

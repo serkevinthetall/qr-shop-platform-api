@@ -203,6 +203,11 @@ model Shop {
   mallQrShop    Boolean    @default(false)
   /** Admin mall ranking: Full priority tier 2 (ignored when mallQrShop). */
   mallSupported Boolean    @default(false)
+  /**
+   * How many active staff this shop may have.
+   * Admin sets this. New shops start at 0 — merchant cannot add staff until raised.
+   */
+  staffLimit  Int        @default(0)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
