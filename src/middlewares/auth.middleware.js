@@ -2,6 +2,10 @@ import jwt from "jsonwebtoken";
 import { fail } from "../lib/response.js";
 import { prisma } from "../lib/prisma.js";
 import {
+  STAFF_SUBSCRIPTION_DUE_MESSAGE,
+  shopStaffPeriodActive,
+} from "../lib/staff-limit.js";
+import {
   getAuthSessionStatus,
   healAuthSession,
   touchAuthSession,
@@ -60,10 +64,18 @@ export async function requireAuth(req, res, next) {
     if (payload.role === "staff" && payload.sub) {
       const staff = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { role: true, active: true },
+        select: { role: true, active: true, shopId: true },
       });
       if (!staff || staff.role !== "staff" || staff.active === false) {
         return fail(res, 401, "Session ended — sign in again", "session_revoked");
+      }
+      if (!(await shopStaffPeriodActive(staff.shopId))) {
+        return fail(
+          res,
+          401,
+          STAFF_SUBSCRIPTION_DUE_MESSAGE,
+          "staff_subscription_due",
+        );
       }
     }
     req.user = payload;

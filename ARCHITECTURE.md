@@ -190,7 +190,7 @@ Admin controls modules per shop (`PATCH /api/shops/:id/features`). Merchant has 
 
 Admin modules: POS, Barcode, Points, Reviews, Coupons.
 
-Staff belongs to every merchant. It is not an Admin module. Admin sets how many active staff a shop may have (`Shop.staffLimit`). New shops start at 0, so the merchant cannot add staff until Admin raises the limit. The shop owner still adds staff with name, email, phone, and password, within that limit. New staff start with no access. The owner turns pages on per person. Staff sign in on the same Merchant login. Admin merchant detail lists that shop’s staff and their access, and Admin can change the staff limit. Owner-only: Staff roster, shop profile, password, subscription, and price lists.
+Staff belongs to every merchant. It is not an Admin module. Admin sets how many active staff a shop may have (`Shop.staffLimit`). New shops start at 0, so the merchant cannot add staff until Admin raises the limit. Staff time follows the shop subscription: same join date, expiry, and countdown. When the shop is Due, Add staff stays disabled and staff cannot sign in; staff rows stay. Renewing the shop subscription restores staff. The shop owner still adds staff with name, email, phone, and password, within that limit. New staff start with no access. The owner turns pages on per person. Staff sign in on the same Merchant login. Admin merchant detail lists that shop’s staff and their access, and Admin can change the staff limit. Owner-only: Staff roster, shop profile, password, subscription, and price lists.
 
 Always On, not modules:
 

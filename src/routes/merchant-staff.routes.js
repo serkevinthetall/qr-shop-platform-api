@@ -19,7 +19,9 @@ import { publishStaffAccessEvent } from "../lib/realtime.js";
 import { revokeAllUserAuthSessions } from "../lib/auth-sessions.js";
 import {
   STAFF_LIMIT_MESSAGE,
+  STAFF_SUBSCRIPTION_DUE_MESSAGE,
   shopHasStaffSlot,
+  shopStaffPeriodActive,
 } from "../lib/staff-limit.js";
 
 const router = Router();
@@ -107,6 +109,14 @@ router.post("/staff", async (req, res) => {
     if (!requireShopOwner(req, res)) return;
     await ensureStaffPermissionsColumn().catch(() => {});
 
+    if (!(await shopStaffPeriodActive(shopId))) {
+      return fail(
+        res,
+        403,
+        STAFF_SUBSCRIPTION_DUE_MESSAGE,
+        "staff_subscription_due",
+      );
+    }
     if (!(await shopHasStaffSlot(shopId))) {
       return fail(res, 403, STAFF_LIMIT_MESSAGE, "staff_limit");
     }
@@ -167,6 +177,14 @@ router.patch("/staff/:id", async (req, res) => {
     }
     if (typeof req.body.active === "boolean") {
       if (req.body.active === true && existing.active === false) {
+        if (!(await shopStaffPeriodActive(shopId))) {
+          return fail(
+            res,
+            403,
+            STAFF_SUBSCRIPTION_DUE_MESSAGE,
+            "staff_subscription_due",
+          );
+        }
         if (!(await shopHasStaffSlot(shopId))) {
           return fail(res, 403, STAFF_LIMIT_MESSAGE, "staff_limit");
         }

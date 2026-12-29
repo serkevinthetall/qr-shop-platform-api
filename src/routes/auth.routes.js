@@ -5,6 +5,10 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import {
+  STAFF_SUBSCRIPTION_DUE_MESSAGE,
+  shopStaffPeriodActive,
+} from "../lib/staff-limit.js";
 import { issueSession, publicUser } from "../lib/auth-session.js";
 import {
   createAuthSession,
@@ -165,6 +169,18 @@ router.post("/login", async (req, res) => {
         data: { passwordLoginEnabled: true },
       });
       user.passwordLoginEnabled = true;
+    }
+
+    if (user.role === "staff") {
+      const periodActive = await shopStaffPeriodActive(user.shopId);
+      if (!periodActive) {
+        return fail(
+          res,
+          403,
+          STAFF_SUBSCRIPTION_DUE_MESSAGE,
+          "staff_subscription_due",
+        );
+      }
     }
 
     if (adminGate) clearAdminLoginFailures(parsed.data.login);

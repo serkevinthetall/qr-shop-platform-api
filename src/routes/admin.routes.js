@@ -96,6 +96,8 @@ async function withSubscription(shop) {
   const staffLimit =
     Number.isInteger(staffLimitRaw) && staffLimitRaw >= 0 ? staffLimitRaw : 0;
   const staffCount = staff.filter((u) => u.active !== false).length;
+  const subscription = subscriptionPayload(shop);
+  const staffPeriodActive = subscription.status === "active";
   return {
     ...shop,
     users: owner
@@ -111,8 +113,12 @@ async function withSubscription(shop) {
     staff,
     staffLimit,
     staffCount,
-    canCreateStaff: staffCount < staffLimit,
-    subscription: subscriptionPayload(shop),
+    staffPeriodActive,
+    staffPeriodStatus: subscription.status,
+    staffDaysLeft: subscription.daysLeft,
+    staffExpiresAt: subscription.expiresAt,
+    canCreateStaff: staffCount < staffLimit && staffPeriodActive,
+    subscription,
   };
 }
 
