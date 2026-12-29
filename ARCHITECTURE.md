@@ -201,7 +201,7 @@ Purchases is retired and stays Off. Set unit cost on Inventory SKUs.
 
 ## Chat
 
-Buyer ↔ shop Messages is text, optional product cards, and voice notes. Empty composer shows a mic; typed text or an attached product shows send. Voice files upload as `kind=chat-audio` and store `ChatMessage.audioUrl` plus `audioDurationMs`. Inbox preview for a voice-only note is `Voice message`.
+Buyer ↔ shop Messages is text, optional product cards, and voice notes. Empty composer shows a mic; typed text or an attached product shows send. Clients compress locally to Opus 8 kbps, 16 kHz, mono, 40 ms frames, trim leading/trailing silence, and fall back to AAC/M4A when Opus is unavailable. Voice files upload as `kind=chat-audio` and store `ChatMessage.audioUrl` plus `audioDurationMs`. Identical bytes reuse one stored file. Inbox preview for a voice-only note is `Voice message`. Existing wav/webm/m4a notes stay playable.
 
 ## Notifications
 

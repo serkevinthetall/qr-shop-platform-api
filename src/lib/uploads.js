@@ -45,6 +45,9 @@ const AUDIO_MIME = new Set([
   "audio/wav",
   "audio/x-wav",
   "audio/wave",
+  "audio/opus",
+  "audio/3gpp",
+  "audio/3gpp2",
   "video/webm",
 ]);
 
@@ -56,6 +59,9 @@ const AUDIO_EXT = new Set([
   ".mp4",
   ".aac",
   ".wav",
+  ".opus",
+  ".3gp",
+  ".3gpp",
 ]);
 
 export function uploadsRoot() {
@@ -153,6 +159,10 @@ export function safeExt(originalName, mimetype) {
     "audio/wav": ".wav",
     "audio/x-wav": ".wav",
     "audio/wave": ".wav",
+    "audio/ogg": ".ogg",
+    "audio/opus": ".ogg",
+    "audio/3gpp": ".3gp",
+    "audio/3gpp2": ".3gp",
   };
   const mime = String(mimetype || "").toLowerCase().split(";")[0].trim();
   if (map[mime]) return map[mime];
@@ -164,6 +174,26 @@ export function makeFilename(originalName, mimetype) {
   const id = crypto.randomBytes(12).toString("hex");
   const stamp = Date.now().toString(36);
   return `${stamp}-${id}${safeExt(originalName, mimetype)}`;
+}
+
+/** Store one copy of identical chat audio bytes. Existing random filenames stay valid. */
+export async function dedupeChatAudioFile(filePath, originalName, mimetype) {
+  const buf = await fs.promises.readFile(filePath);
+  const hash = crypto.createHash("sha256").update(buf).digest("hex");
+  const ext = safeExt(originalName, mimetype) || path.extname(filePath).toLowerCase() || ".ogg";
+  const finalName = `${hash}${ext}`;
+  const finalPath = path.join(path.dirname(filePath), finalName);
+  if (path.resolve(finalPath) === path.resolve(filePath)) {
+    return { filename: finalName, size: buf.length, reused: false };
+  }
+  try {
+    await fs.promises.access(finalPath);
+    await fs.promises.unlink(filePath);
+    return { filename: finalName, size: buf.length, reused: true };
+  } catch {
+    await fs.promises.rename(filePath, finalPath);
+    return { filename: finalName, size: buf.length, reused: false };
+  }
 }
 
 export function publicUrlFor(relPath, req) {

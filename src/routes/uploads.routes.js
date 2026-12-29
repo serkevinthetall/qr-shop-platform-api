@@ -23,6 +23,7 @@ import {
   makeFilename,
   publicUrlFor,
   uploadsRoot,
+  dedupeChatAudioFile,
 } from "../lib/uploads.js";
 import { MAX_PRODUCT_VIDEO_BYTES } from "../lib/product-media.js";
 import { assertStaffPermission } from "../lib/staff-access.js";
@@ -134,7 +135,7 @@ router.post(
     const isVideo = req.uploadKind === "product-videos";
     const isAudio = req.uploadKind === "chat-audio";
     const uploader = isAudio ? audioDisk : isVideo ? videoDisk : imageDisk;
-    uploader.single("file")(req, res, (err) => {
+    uploader.single("file")(req, res, async (err) => {
       if (err) {
         const maxBytes = isAudio
           ? Number(process.env.UPLOAD_AUDIO_MAX_BYTES) || MAX_CHAT_AUDIO_BYTES
@@ -157,9 +158,23 @@ router.post(
       }
 
       const kind = req.uploadKind || "products";
-      const savedName = req.file.filename;
+      let savedName = req.file.filename;
       if (!savedName) {
         return fail(res, 500, "Upload missing filename", "upload_error");
+      }
+      let size = req.file.size;
+      if (kind === "chat-audio") {
+        try {
+          const stored = await dedupeChatAudioFile(
+            req.file.path,
+            req.file.originalname,
+            req.file.mimetype,
+          );
+          savedName = stored.filename;
+          size = stored.size;
+        } catch (err) {
+          return fail(res, 500, "Could not store voice message", "upload_error");
+        }
       }
       const relativePath = `${kind}/${savedName}`;
       const url = publicUrlFor(relativePath, req);
@@ -169,7 +184,7 @@ router.post(
         storage: "disk",
         kind,
         filename: savedName,
-        size: req.file.size,
+        size,
         mime: req.file.mimetype,
       });
     });
