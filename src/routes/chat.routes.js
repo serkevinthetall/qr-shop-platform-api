@@ -16,6 +16,11 @@ import {
   unreadForBuyer,
 } from "../lib/chat-read.js";
 import { normalizeMediaUrl } from "../lib/media-url.js";
+import {
+  chatPreview,
+  chatSendHasPayload,
+  parseChatAudio,
+} from "../lib/chat-audio.js";
 
 const router = Router();
 
@@ -28,15 +33,11 @@ const sendSchema = z
     productName: z.string().optional(),
     productImageUrl: z.string().optional(),
     productPriceLabel: z.string().optional(),
+    audioUrl: z.string().max(800).optional(),
+    audioDurationMs: z.coerce.number().optional(),
     channel: z.enum(["app", "website"]).optional(),
   })
-  .refine(
-    (v) =>
-      Boolean(String(v.text || "").trim()) ||
-      Boolean(String(v.productName || "").trim()) ||
-      Boolean(String(v.productId || "").trim()),
-    { message: "Message or product required" },
-  );
+  .refine(chatSendHasPayload, { message: "Message, product, or voice required" });
 
 function publicThread(row, { includeMessages = false, req } = {}) {
   const buyerLastReadAt = isoOrNull(row.buyerLastReadAt);
@@ -73,6 +74,9 @@ function publicMessage(m, merchantLastReadAt) {
     productName: m.productName || null,
     productImageUrl: m.productImageUrl || null,
     productPriceLabel: m.productPriceLabel || null,
+    audioUrl: m.audioUrl || null,
+    audioDurationMs:
+      m.audioDurationMs == null ? null : Number(m.audioDurationMs) || 0,
     createdAt: m.createdAt,
     /** Buyer → merchant: green ticks when merchant has opened past this message. */
     read:
@@ -227,7 +231,13 @@ router.post(
       const productName = parsed.data.productName?.trim() || null;
       // Product card alone is enough — do not invent "ask about …" body text.
       const text = String(parsed.data.text || "").trim();
-      const preview = (text || productName || "").slice(0, 240);
+      const audio = parseChatAudio(parsed.data);
+      if (audio.error) return fail(res, 400, audio.error);
+      const preview = chatPreview({
+        text,
+        productName,
+        audioUrl: audio.audioUrl,
+      });
       const msg = await prisma.$transaction(async (tx) => {
         const created = await tx.chatMessage.create({
           data: {
@@ -238,6 +248,8 @@ router.post(
             productName,
             productImageUrl: parsed.data.productImageUrl?.trim() || null,
             productPriceLabel: parsed.data.productPriceLabel?.trim() || null,
+            audioUrl: audio.audioUrl,
+            audioDurationMs: audio.audioDurationMs,
           },
         });
         const now = new Date();

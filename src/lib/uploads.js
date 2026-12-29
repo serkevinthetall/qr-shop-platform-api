@@ -18,6 +18,7 @@ export const UPLOAD_KINDS = Object.freeze([
   "payment-slips",
   "docs",
   "ads",
+  "chat-audio",
 ]);
 
 const IMAGE_MIME = new Set([
@@ -31,6 +32,30 @@ const IMAGE_MIME = new Set([
 const VIDEO_MIME = new Set([
   "video/mp4",
   "video/quicktime",
+]);
+
+const AUDIO_MIME = new Set([
+  "audio/webm",
+  "audio/ogg",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/aac",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "video/webm",
+]);
+
+const AUDIO_EXT = new Set([
+  ".webm",
+  ".ogg",
+  ".mp3",
+  ".m4a",
+  ".mp4",
+  ".aac",
+  ".wav",
 ]);
 
 export function uploadsRoot() {
@@ -92,6 +117,14 @@ export function isAllowedVideo(file) {
   return [".mp4", ".mov", ".m4v"].includes(ext);
 }
 
+export function isAllowedChatAudio(file) {
+  if (!file) return false;
+  const mime = String(file.mimetype || "").toLowerCase().split(";")[0].trim();
+  if (AUDIO_MIME.has(mime) || mime.startsWith("audio/")) return true;
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  return AUDIO_EXT.has(ext);
+}
+
 export function safeExt(originalName, mimetype) {
   const fromName = path.extname(originalName || "").toLowerCase();
   if ([".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(fromName)) {
@@ -100,6 +133,7 @@ export function safeExt(originalName, mimetype) {
   if ([".mp4", ".mov", ".m4v"].includes(fromName)) {
     return fromName;
   }
+  if (AUDIO_EXT.has(fromName)) return fromName;
   const map = {
     "image/jpeg": ".jpg",
     "image/jpg": ".jpg",
@@ -108,9 +142,21 @@ export function safeExt(originalName, mimetype) {
     "image/gif": ".gif",
     "video/mp4": ".mp4",
     "video/quicktime": ".mov",
+    "audio/webm": ".webm",
+    "video/webm": ".webm",
+    "audio/ogg": ".ogg",
+    "audio/mpeg": ".mp3",
+    "audio/mp4": ".m4a",
+    "audio/m4a": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/aac": ".aac",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/wave": ".wav",
   };
-  const mime = String(mimetype || "").toLowerCase();
+  const mime = String(mimetype || "").toLowerCase().split(";")[0].trim();
   if (map[mime]) return map[mime];
+  if (mime.startsWith("audio/")) return ".m4a";
   return mime.startsWith("video/") ? ".mp4" : ".jpg";
 }
 

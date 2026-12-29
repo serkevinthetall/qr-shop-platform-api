@@ -876,6 +876,8 @@ model ChatMessage {
   productName    String?
   productImageUrl String?
   productPriceLabel String?
+  audioUrl       String?
+  audioDurationMs Int?
   createdAt      DateTime   @default(now())
 
   @@index([threadId, createdAt])

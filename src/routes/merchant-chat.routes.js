@@ -18,6 +18,11 @@ import {
   messageIsReadByPeer,
   unreadForMerchant,
 } from "../lib/chat-read.js";
+import {
+  chatPreview,
+  chatSendHasPayload,
+  parseChatAudio,
+} from "../lib/chat-audio.js";
 
 const router = Router();
 
@@ -35,14 +40,10 @@ const sendSchema = z
     productName: z.string().optional(),
     productImageUrl: z.string().optional(),
     productPriceLabel: z.string().optional(),
+    audioUrl: z.string().max(800).optional(),
+    audioDurationMs: z.coerce.number().optional(),
   })
-  .refine(
-    (v) =>
-      Boolean(String(v.text || "").trim()) ||
-      Boolean(String(v.productName || "").trim()) ||
-      Boolean(String(v.productId || "").trim()),
-    { message: "Message or product required" },
-  );
+  .refine(chatSendHasPayload, { message: "Message, product, or voice required" });
 
 function publicThread(row, { includeMessages = false } = {}) {
   const buyerLastReadAt = isoOrNull(row.buyerLastReadAt);
@@ -71,6 +72,9 @@ function publicThread(row, { includeMessages = false } = {}) {
       productName: m.productName || null,
       productImageUrl: m.productImageUrl || null,
       productPriceLabel: m.productPriceLabel || null,
+      audioUrl: m.audioUrl || null,
+      audioDurationMs:
+        m.audioDurationMs == null ? null : Number(m.audioDurationMs) || 0,
       createdAt: m.createdAt,
       /** Merchant → buyer: green ticks when buyer has opened past this message. */
       read:
@@ -150,7 +154,13 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
     const productName = parsed.data.productName?.trim() || null;
     const productImageUrl = parsed.data.productImageUrl?.trim() || null;
     const productPriceLabel = parsed.data.productPriceLabel?.trim() || null;
-    const preview = (text || productName || "").slice(0, 240);
+    const audio = parseChatAudio(parsed.data);
+    if (audio.error) return fail(res, 400, audio.error);
+    const preview = chatPreview({
+      text,
+      productName,
+      audioUrl: audio.audioUrl,
+    });
 
     const msg = await prisma.$transaction(async (tx) => {
       const created = await tx.chatMessage.create({
@@ -162,6 +172,8 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
           productName,
           productImageUrl,
           productPriceLabel,
+          audioUrl: audio.audioUrl,
+          audioDurationMs: audio.audioDurationMs,
         },
       });
       const now = new Date();
@@ -212,6 +224,9 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
           productName: msg.productName,
           productImageUrl: msg.productImageUrl,
           productPriceLabel: msg.productPriceLabel,
+          audioUrl: msg.audioUrl || null,
+          audioDurationMs:
+            msg.audioDurationMs == null ? null : Number(msg.audioDurationMs) || 0,
           createdAt: msg.createdAt,
           read: messageIsReadByPeer(msg.createdAt, thread.buyerLastReadAt),
         },

@@ -30,6 +30,7 @@ let staffPermissionsReady = false;
 let staffActivityReady = false;
 let shopStaffLimitReady = false;
 let stockCountStartedReady = false;
+let chatAudioReady = false;
 
 function isDupColumn(err) {
   const msg = String(err?.message || err);
@@ -529,6 +530,33 @@ export async function ensureShopStaffLimitColumn() {
     }
   }
   shopStaffLimitReady = true;
+}
+
+/** Buyer ↔ merchant voice notes on ChatMessage. */
+export async function ensureChatAudioColumns() {
+  if (chatAudioReady) return;
+  for (const col of [
+    { name: "audioUrl", sql: "VARCHAR(800) NULL" },
+    { name: "audioDurationMs", sql: "INT NULL" },
+  ]) {
+    try {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`ChatMessage\`
+        ADD COLUMN \`${col.name}\` ${col.sql}
+      `);
+      console.log(`ensure-schema: added ChatMessage.${col.name}`);
+    } catch (err) {
+      if (isDupColumn(err)) {
+        /* already migrated */
+      } else {
+        console.warn(
+          `ensure-schema: ChatMessage.${col.name}`,
+          String(err?.message || err).slice(0, 240),
+        );
+      }
+    }
+  }
+  chatAudioReady = true;
 }
 
 /** Admin-controlled Merchant maintenance flags on PlatformSettings. */
@@ -1197,6 +1225,7 @@ export async function ensureSchemaPatches() {
     ensureAdminViewOtpTable().catch(() => {}),
     ensurePasswordLoginEnabledColumn().catch(() => {}),
     ensureChatReadColumns().catch(() => {}),
+    ensureChatAudioColumns().catch(() => {}),
     ensureOrderMerchantLastReadColumn().catch(() => {}),
     ensureOrderBuyerNoteColumn().catch(() => {}),
     ensureOrderPreferredDeliveryDateColumn().catch(() => {}),

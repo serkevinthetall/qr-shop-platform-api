@@ -199,6 +199,10 @@ Always On, not modules:
 
 Purchases is retired and stays Off. Set unit cost on Inventory SKUs.
 
+## Chat
+
+Buyer ↔ shop Messages is text, optional product cards, and voice notes. Empty composer shows a mic; typed text or an attached product shows send. Voice files upload as `kind=chat-audio` and store `ChatMessage.audioUrl` plus `audioDurationMs`. Inbox preview for a voice-only note is `Voice message`.
+
 ## Notifications
 
 Do not change push code unless asked.
