@@ -25,7 +25,7 @@ Sample guest phone open for B2B on shop `shop-nova`: `09998887766`.
 ## Setup (Hostinger MySQL + disk photos)
 
 ```bash
-cd "/Users/qrmyanmar/Desktop/Odoo Backup Area/QR Shop Platform API"
+cd "/Users/qrmyanmar/Desktop/QR Shop Eco/qr-shop-platform-api"
 cp .env.hostinger .env
 # Edit .env → DATABASE_URL (MySQL) + JWT_SECRET + UPLOAD_DIR
 

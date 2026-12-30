@@ -1,6 +1,6 @@
 # Marketplace → Platform API (backend)
 
-Built from QR Shop Marketplace UI Design flows (localStorage → Hostinger Postgres).
+Built from qr-shop-marketplace flows (localStorage → Hostinger Postgres).
 
 ## Marketplace screens → API
 

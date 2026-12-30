@@ -23,6 +23,7 @@ import {
   chatSendHasPayload,
   parseChatAudio,
 } from "../lib/chat-audio.js";
+import { normalizeMediaUrl } from "../lib/media-url.js";
 
 const router = Router();
 
@@ -45,7 +46,7 @@ const sendSchema = z
   })
   .refine(chatSendHasPayload, { message: "Message, product, or voice required" });
 
-function publicThread(row, { includeMessages = false } = {}) {
+function publicThread(row, { includeMessages = false, req } = {}) {
   const buyerLastReadAt = isoOrNull(row.buyerLastReadAt);
   const merchantLastReadAt = isoOrNull(row.merchantLastReadAt);
   const out = {
@@ -70,9 +71,11 @@ function publicThread(row, { includeMessages = false } = {}) {
       text: m.text,
       productId: m.productId || null,
       productName: m.productName || null,
-      productImageUrl: m.productImageUrl || null,
+      productImageUrl: m.productImageUrl
+        ? normalizeMediaUrl(m.productImageUrl, req) || m.productImageUrl
+        : null,
       productPriceLabel: m.productPriceLabel || null,
-      audioUrl: m.audioUrl || null,
+      audioUrl: m.audioUrl ? normalizeMediaUrl(m.audioUrl, req) || m.audioUrl : null,
       audioDurationMs:
         m.audioDurationMs == null ? null : Number(m.audioDurationMs) || 0,
       createdAt: m.createdAt,
@@ -126,7 +129,7 @@ router.get("/chat/threads/:id", async (req, res) => {
         messages: { orderBy: { createdAt: "asc" }, take: 300 },
       },
     });
-    return ok(res, publicThread(updated, { includeMessages: true }));
+    return ok(res, publicThread(updated, { includeMessages: true, req }));
   } catch (err) {
     console.error("merchant chat get", err);
     return fail(res, 500, "Could not load chat", "db_error");
@@ -222,9 +225,11 @@ router.post("/chat/threads/:id/messages", async (req, res) => {
           text: msg.text,
           productId: msg.productId,
           productName: msg.productName,
-          productImageUrl: msg.productImageUrl,
+          productImageUrl: msg.productImageUrl
+            ? normalizeMediaUrl(msg.productImageUrl, req) || msg.productImageUrl
+            : null,
           productPriceLabel: msg.productPriceLabel,
-          audioUrl: msg.audioUrl || null,
+          audioUrl: msg.audioUrl ? normalizeMediaUrl(msg.audioUrl, req) || msg.audioUrl : null,
           audioDurationMs:
             msg.audioDurationMs == null ? null : Number(msg.audioDurationMs) || 0,
           createdAt: msg.createdAt,

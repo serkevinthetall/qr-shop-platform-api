@@ -175,6 +175,9 @@ router.post(
         } catch (err) {
           return fail(res, 500, "Could not store voice message", "upload_error");
         }
+        if (size < 200) {
+          return fail(res, 400, "Voice message is empty", "upload_error");
+        }
       }
       const relativePath = `${kind}/${savedName}`;
       const url = publicUrlFor(relativePath, req);

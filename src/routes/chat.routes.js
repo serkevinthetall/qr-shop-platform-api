@@ -59,12 +59,12 @@ function publicThread(row, { includeMessages = false, req } = {}) {
     unread: unreadForBuyer(row),
   };
   if (includeMessages && Array.isArray(row.messages)) {
-    out.messages = row.messages.map((m) => publicMessage(m, row.merchantLastReadAt));
+    out.messages = row.messages.map((m) => publicMessage(m, row.merchantLastReadAt, req));
   }
   return out;
 }
 
-function publicMessage(m, merchantLastReadAt) {
+function publicMessage(m, merchantLastReadAt, req) {
   return {
     id: m.id,
     threadId: m.threadId,
@@ -72,9 +72,11 @@ function publicMessage(m, merchantLastReadAt) {
     text: m.text,
     productId: m.productId || null,
     productName: m.productName || null,
-    productImageUrl: m.productImageUrl || null,
+    productImageUrl: m.productImageUrl
+      ? normalizeMediaUrl(m.productImageUrl, req) || m.productImageUrl
+      : null,
     productPriceLabel: m.productPriceLabel || null,
-    audioUrl: m.audioUrl || null,
+    audioUrl: m.audioUrl ? normalizeMediaUrl(m.audioUrl, req) || m.audioUrl : null,
     audioDurationMs:
       m.audioDurationMs == null ? null : Number(m.audioDurationMs) || 0,
     createdAt: m.createdAt,
@@ -290,7 +292,7 @@ router.post(
         {
           threadId: result.thread.id,
           /** New outbound — merchant has not read it yet (avoid stale peerLastReadAt). */
-          message: publicMessage(msg, null),
+          message: publicMessage(msg, null, req),
         },
         { created: true },
       );
