@@ -706,6 +706,8 @@ model ProductBadge {
   nameMy    String?
   sortOrder Int     @default(0)
   active    Boolean @default(true)
+  /** System assignment: bestseller | popular | new. Null = never auto-shown. */
+  rule      String?
 }
 
 /**

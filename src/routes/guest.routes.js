@@ -20,6 +20,7 @@ import {
   badgeFromPromotionAttributes,
   publicPromotionPayload,
 } from "../lib/product-promotion.js";
+import { applySystemBadges } from "../lib/product-badges.js";
 
 const router = Router();
 
@@ -480,18 +481,7 @@ router.get("/products", requireGuest, async (req, res) => {
       req.guest.phone || null,
     );
 
-    return ok(res, {
-      pricing: {
-        listingMode: ctx.listingMode,
-        portfolioOnly: ctx.portfolioOnly,
-        canOrder: ctx.canOrder,
-        b2cEnabled: ctx.b2cEnabled,
-        b2bEnabled: ctx.b2bEnabled,
-        showBoth: false,
-        activeChannel: ctx.activeChannel,
-        b2bAllowed: ctx.b2bAllowed,
-      },
-      products: products.map((p) => {
+    const mappedProducts = products.map((p) => {
         const priced = pricesForContext(p, ctx);
         // Always surface retail when set so Marketplace cards can show it.
         if (p.priceKs != null && priced.priceB2cKs == null) {
@@ -540,7 +530,7 @@ router.get("/products", requireGuest, async (req, res) => {
           compareAtB2bKs,
           imageUrl: p.imageUrl || null,
           barcode: p.barcode ? String(p.barcode).trim() || undefined : undefined,
-          badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
+          badge: badgeFromPromotionAttributes(attributes) || null,
           promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
           templateId: p.templateId ? String(p.templateId) : undefined,
@@ -556,7 +546,20 @@ router.get("/products", requireGuest, async (req, res) => {
             (p.sellOnMarketplace === true || p.sellOnMarketplace === 1) &&
             Math.max(0, Math.floor(Number(p.stock) || 0)) > 0,
         };
-      }),
+      });
+    await applySystemBadges(mappedProducts, req.guest.shopId);
+    return ok(res, {
+      pricing: {
+        listingMode: ctx.listingMode,
+        portfolioOnly: ctx.portfolioOnly,
+        canOrder: ctx.canOrder,
+        b2cEnabled: ctx.b2cEnabled,
+        b2bEnabled: ctx.b2bEnabled,
+        showBoth: false,
+        activeChannel: ctx.activeChannel,
+        b2bAllowed: ctx.b2bAllowed,
+      },
+      products: mappedProducts,
     });
   } catch (err) {
     console.error("guest products", err);

@@ -4,6 +4,7 @@ import { parseStoreStyle, storeStyleToJson } from "./store-style.js";
 let expressColumnReady = false;
 let wholesaleMinQtyReady = false;
 let productBadgeTableReady = false;
+let productBadgeRuleReady = false;
 let adminViewOtpTableReady = false;
 let passwordLoginEnabledReady = false;
 let chatReadColumnsReady = false;
@@ -86,7 +87,10 @@ export async function ensureWholesaleMinQtyColumn() {
 
 /** Admin-controlled product badge catalog (Hostinger may lack prisma db push). */
 export async function ensureProductBadgeTable() {
-  if (productBadgeTableReady) return;
+  if (productBadgeTableReady) {
+    await ensureProductBadgeRuleColumn();
+    return;
+  }
   try {
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS \`ProductBadge\` (
@@ -95,6 +99,7 @@ export async function ensureProductBadgeTable() {
         \`nameMy\` VARCHAR(191) NULL,
         \`sortOrder\` INT NOT NULL DEFAULT 0,
         \`active\` BOOLEAN NOT NULL DEFAULT true,
+        \`rule\` VARCHAR(191) NULL,
         PRIMARY KEY (\`id\`),
         UNIQUE KEY \`ProductBadge_name_key\` (\`name\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
@@ -108,6 +113,30 @@ export async function ensureProductBadgeTable() {
     throw err;
   }
   productBadgeTableReady = true;
+  await ensureProductBadgeRuleColumn();
+}
+
+/** Hostinger ProductBadge rows created before system rules. */
+export async function ensureProductBadgeRuleColumn() {
+  if (productBadgeRuleReady) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`ProductBadge\`
+      ADD COLUMN \`rule\` VARCHAR(191) NULL
+    `);
+    console.log("ensure-schema: added ProductBadge.rule");
+  } catch (err) {
+    if (isDupColumn(err)) {
+      /* already migrated */
+    } else {
+      console.warn(
+        "ensure-schema: ProductBadge.rule",
+        String(err?.message || err).slice(0, 240),
+      );
+      throw err;
+    }
+  }
+  productBadgeRuleReady = true;
 }
 
 /** Admin OTP challenges for viewing buyer/merchant accounts. */

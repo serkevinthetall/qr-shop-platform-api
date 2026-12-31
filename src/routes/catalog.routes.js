@@ -9,7 +9,10 @@ import {
 import { toMallProduct, parseMallProductId } from "../lib/mall-product.js";
 import { defaultCategories, defaultHero } from "../lib/mall-meta.js";
 import { ensureCategoriesSeeded } from "../lib/categories.js";
-import { listActiveProductBadges } from "../lib/product-badges.js";
+import {
+  applySystemBadges,
+  listActiveProductBadges,
+} from "../lib/product-badges.js";
 import {
   findBuyerProduct,
   findBuyerProducts,
@@ -284,6 +287,8 @@ router.get("/", optionalAuth, async (req, res) => {
       }
     }
 
+    await applySystemBadges(mapped);
+
     return ok(res, mapped, {
       page,
       limit,
@@ -414,10 +419,12 @@ router.get("/:id", optionalAuth, async (req, res) => {
       [product.shopId],
       phone,
     );
-    return ok(
-      res,
-      toMallProduct(product, priceListByShop.get(product.shopId) || null),
+    const mapped = toMallProduct(
+      product,
+      priceListByShop.get(product.shopId) || null,
     );
+    await applySystemBadges([mapped]);
+    return ok(res, mapped);
   } catch (err) {
     console.error("catalog get", err);
     return fail(

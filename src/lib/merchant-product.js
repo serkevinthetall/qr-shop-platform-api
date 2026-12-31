@@ -759,7 +759,7 @@ export function publicMerchantProduct(p) {
     lowStockAlertEnabled: p.lowStockAlertEnabled === true,
     lowStockThreshold: Math.max(0, Math.floor(Number(p.lowStockThreshold) || 5)),
     categoryId: p.categoryId ?? "",
-    badge: p.badge ?? undefined,
+    badge: undefined,
     imageUrl: p.imageUrl ?? "",
     ...publicProductMedia(p),
     barcode: p.barcode ?? undefined,

@@ -121,7 +121,7 @@ export function toMallProduct(p, priceListState = null) {
         : undefined,
     brand: p.shop?.name ?? "",
     categoryId: p.categoryId ?? "essentials",
-    badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
+    badge: badgeFromPromotionAttributes(attributes) || undefined,
     promotion: publicPromotionPayload(attributes),
     imageUrl: p.imageUrl ?? "",
     ...publicProductMedia(p),

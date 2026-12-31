@@ -19,7 +19,12 @@ import {
   mapPlatformPayment,
 } from "../lib/platform-payments.js";
 import { ensureCategoriesSeeded } from "../lib/categories.js";
-import { ensureProductBadgesSeeded } from "../lib/product-badges.js";
+import {
+  applySystemBadges,
+  ensureProductBadgesSeeded,
+  invalidateShopBadgeCache,
+  normalizeBadgeRule,
+} from "../lib/product-badges.js";
 import {
   hasViewAccess,
   issueViewAccountOtp,
@@ -1376,7 +1381,20 @@ function mapBadge(b) {
     nameMy: b.nameMy ?? "",
     sortOrder: b.sortOrder ?? 0,
     active: b.active !== false,
+    rule: normalizeBadgeRule(b.rule),
   };
+}
+
+async function badgeRuleTaken(rule, exceptId) {
+  if (!rule) return false;
+  const rows = await prisma.productBadge.findMany({
+    where: {
+      rule,
+      ...(exceptId ? { NOT: { id: exceptId } } : {}),
+    },
+    select: { id: true },
+  });
+  return rows.length > 0;
 }
 
 router.get("/badges", async (_req, res) => {
@@ -1396,6 +1414,18 @@ router.post("/badges", async (req, res) => {
   try {
     const name = String(req.body.name || "").trim();
     if (!name) return fail(res, 400, "Name required");
+    const rule = normalizeBadgeRule(req.body.rule);
+    if (!rule) {
+      return fail(
+        res,
+        400,
+        "Pick a system rule: bestseller, popular, or new",
+        "rule_required",
+      );
+    }
+    if (await badgeRuleTaken(rule)) {
+      return fail(res, 409, "That system rule already has a badge", "rule_in_use");
+    }
     const idRaw = String(req.body.id || "")
       .trim()
       .toLowerCase()
@@ -1428,8 +1458,10 @@ router.post("/badges", async (req, res) => {
             ? Number(req.body.sortOrder) || 0
             : (maxSort._max.sortOrder ?? 0) + 10,
         active: req.body.active !== false,
+        rule,
       },
     });
+    invalidateShopBadgeCache();
     return ok(res, mapBadge(row), { created: true });
   } catch (err) {
     console.error("admin badge create", err);
@@ -1450,6 +1482,21 @@ router.patch("/badges/:id", async (req, res) => {
     if (req.body.nameMy != null) data.nameMy = String(req.body.nameMy).trim() || null;
     if (req.body.sortOrder != null) data.sortOrder = Number(req.body.sortOrder) || 0;
     if (typeof req.body.active === "boolean") data.active = req.body.active;
+    if (req.body.rule !== undefined) {
+      const rule = normalizeBadgeRule(req.body.rule);
+      if (req.body.rule && !rule) {
+        return fail(
+          res,
+          400,
+          "Pick a system rule: bestseller, popular, or new",
+          "rule_required",
+        );
+      }
+      if (rule && (await badgeRuleTaken(rule, existing.id))) {
+        return fail(res, 409, "That system rule already has a badge", "rule_in_use");
+      }
+      data.rule = rule;
+    }
     if (data.name === "") return fail(res, 400, "Name required");
 
     if (data.name && data.name !== existing.name) {
@@ -1471,7 +1518,7 @@ router.patch("/badges/:id", async (req, res) => {
       data,
     });
 
-    /** Keep product.badge strings in sync when Admin renames. */
+    /** Keep leftover product.badge strings in sync when Admin renames. */
     if (data.name && data.name !== existing.name) {
       await prisma.product.updateMany({
         where: { badge: existing.name },
@@ -1479,6 +1526,7 @@ router.patch("/badges/:id", async (req, res) => {
       });
     }
 
+    invalidateShopBadgeCache();
     return ok(res, mapBadge(row));
   } catch (err) {
     if (err?.code === "P2025") return fail(res, 404, "Badge not found");
@@ -1492,18 +1540,8 @@ router.delete("/badges/:id", async (req, res) => {
       where: { id: req.params.id },
     });
     if (!existing) return fail(res, 404, "Badge not found");
-    const inUse = await prisma.product.count({
-      where: { badge: existing.name },
-    });
-    if (inUse > 0) {
-      return fail(
-        res,
-        400,
-        `Badge is used by ${inUse} product(s) — turn it Off instead of deleting`,
-        "badge_in_use",
-      );
-    }
     await prisma.productBadge.delete({ where: { id: existing.id } });
+    invalidateShopBadgeCache();
     return ok(res, { deleted: true });
   } catch (err) {
     if (err?.code === "P2025") return fail(res, 404, "Badge not found");
@@ -2236,6 +2274,7 @@ async function previewMallRanking(req, res) {
         bucket: mallRankBucket(p, config.mode),
       };
     });
+    await applySystemBadges(cards);
     return ok(res, {
       mode: config.mode,
       qrPct: config.qrPct,

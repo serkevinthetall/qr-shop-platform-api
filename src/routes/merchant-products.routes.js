@@ -34,7 +34,19 @@ import {
   ensureStockCountStartedColumn,
   ensureWholesaleMinQtyColumn,
 } from "../lib/ensure-schema.js";
-import { resolveProductBadgeName } from "../lib/product-badges.js";
+import { applySystemBadges } from "../lib/product-badges.js";
+
+async function merchantProductOut(row) {
+  const mapped = publicMerchantProduct(row);
+  await applySystemBadges([mapped], mapped.shopId);
+  return mapped;
+}
+
+async function merchantProductsOut(rows) {
+  const mapped = (rows || []).map(publicMerchantProduct);
+  await applySystemBadges(mapped);
+  return mapped;
+}
 import { notifyBuyersProductBadge } from "../lib/buyer-notify.js";
 
 const router = Router();
@@ -244,7 +256,7 @@ router.get("/products", async (req, res) => {
     const lowStock = req.query.lowStock === "1" || req.query.lowStock === "true";
 
     const rows = await loadShopProducts(shopId, { q, activeOnly });
-    const mapped = (rows || []).map(publicMerchantProduct);
+    const mapped = await merchantProductsOut(rows);
     if (!lowStock) return ok(res, mapped);
     return ok(
       res,
@@ -278,7 +290,7 @@ router.get("/products/:id", async (req, res) => {
 
     const row = await loadShopProductById(shopId, req.params.id);
     if (!row) return fail(res, 404, "Product not found");
-    return ok(res, publicMerchantProduct(row));
+    return ok(res, await merchantProductOut(row));
   } catch (err) {
     console.error("merchant product get", err);
     return fail(
@@ -330,21 +342,8 @@ router.post("/products", async (req, res) => {
       }
     }
 
-    let badge = null;
-    if (data.badge) {
-      const resolved = await resolveProductBadgeName(data.badge, {
-        allowInactive: true,
-      });
-      if (resolved === undefined) {
-        return fail(
-          res,
-          400,
-          "Pick a badge from the Admin list (or leave empty)",
-          "invalid_badge",
-        );
-      }
-      badge = resolved;
-    }
+    /** System badges are assigned at read time — ignore merchant picks. */
+    const badge = null;
 
     const published = data.active !== false;
     const catalogOnly = await shopIsCatalogOnly(shopId);
@@ -447,7 +446,7 @@ router.post("/products", async (req, res) => {
         }),
       )
       .catch(() => {});
-    return ok(res.status(201), publicMerchantProduct(row));
+    return ok(res.status(201), await merchantProductOut(row));
   } catch (err) {
     console.error("merchant product create", err);
     return fail(res, 500, "Could not create product", "db_error");
@@ -472,27 +471,10 @@ router.put("/products/:id", async (req, res) => {
 
     const data = productWriteData(req.body, { partial: true });
     applyProductMediaWrite(existing, req.body, data);
+    /** Keep leftover Product.badge in DB; buyers no longer read it. */
+    if (data.badge !== undefined) delete data.badge;
     if (Object.keys(data).length === 0) {
-      return ok(res, publicMerchantProduct(existing));
-    }
-
-    if (data.badge !== undefined) {
-      if (!data.badge) {
-        data.badge = null;
-      } else {
-        const resolved = await resolveProductBadgeName(data.badge, {
-          allowInactive: true,
-        });
-        if (resolved === undefined) {
-          return fail(
-            res,
-            400,
-            "Pick a badge from the Admin list (or leave empty)",
-            "invalid_badge",
-          );
-        }
-        data.badge = resolved;
-      }
+      return ok(res, await merchantProductOut(existing));
     }
 
     const nextWs =
@@ -597,7 +579,7 @@ router.put("/products/:id", async (req, res) => {
         previousSellOnApp: existing.sellOnApp === true,
       });
     }
-    return ok(res, publicMerchantProduct(row));
+    return ok(res, await merchantProductOut(row));
   } catch (err) {
     console.error("merchant product update", err);
     return fail(res, 500, "Could not update product", "db_error", {
@@ -651,7 +633,7 @@ router.patch("/products/:id/stock", requireStaffPermission("inventory"), async (
     } catch (e) {
       console.warn("stock adjust move", e);
     }
-    return ok(res, publicMerchantProduct(row));
+    return ok(res, await merchantProductOut(row));
   } catch (err) {
     console.error("merchant product stock", err);
     return fail(res, 500, "Could not update stock", "db_error", {
@@ -714,7 +696,7 @@ router.delete("/products/:id", async (req, res) => {
       sellOnMarketplace: false,
       sellOnApp: false,
     });
-    return ok(res, publicMerchantProduct(row));
+    return ok(res, await merchantProductOut(row));
   } catch (err) {
     console.error("merchant product delete", err);
     return fail(res, 500, "Could not delete product", "db_error");

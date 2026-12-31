@@ -12,6 +12,7 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { ok, fail } from "../lib/response.js";
 import { toAppCatalogProduct } from "../lib/app-catalog-product.js";
+import { applySystemBadges } from "../lib/product-badges.js";
 import { parseMallProductId } from "../lib/mall-product.js";
 import { defaultCategories } from "../lib/mall-meta.js";
 import { ensureCategoriesSeeded } from "../lib/categories.js";
@@ -320,6 +321,8 @@ router.get("/", async (req, res) => {
       mapped = mapped.slice(0, limit);
     }
 
+    await applySystemBadges(mapped);
+
     return ok(res, mapped, {
       page,
       limit,
@@ -375,6 +378,7 @@ router.get("/:id", async (req, res) => {
     if (!row) {
       return fail(res, 404, "Product not available on app (no price)");
     }
+    await applySystemBadges([row]);
     return ok(res, row);
   } catch (err) {
     console.error("app catalog get", err);

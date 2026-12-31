@@ -186,7 +186,7 @@ export function toAppCatalogProduct(p, viewer = {}) {
         : undefined,
     brand: p.shop?.name ?? "",
     categoryId: p.categoryId ?? "essentials",
-    badge: p.badge || badgeFromPromotionAttributes(attributes) || undefined,
+    badge: badgeFromPromotionAttributes(attributes) || undefined,
     promotion,
     templateId: p.templateId ? String(p.templateId) : undefined,
     /** Buyer option chips (size / pack / …) — same field as Marketplace mall. */

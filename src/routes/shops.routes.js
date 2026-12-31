@@ -22,6 +22,7 @@ import {
 import { townshipLabel } from "../lib/township.js";
 import { loadShopProducts } from "../lib/merchant-product.js";
 import { publicProductMedia } from "../lib/product-media.js";
+import { applySystemBadges } from "../lib/product-badges.js";
 import { parseOpeningHours } from "../lib/opening-hours.js";
 import { parseStoreStyle } from "../lib/store-style.js";
 import {
@@ -256,8 +257,7 @@ router.get("/:id/products", async (req, res) => {
       viewerPhone || null,
     );
 
-    return ok(res, {
-      shop: {
+    const shopPayload = {
         id: shop.id,
         slug: shop.slug,
         name: shop.name,
@@ -286,8 +286,9 @@ router.get("/:id/products", async (req, res) => {
           b2bEnabled: ch.b2bEnabled,
           showBoth: ch.b2cEnabled && ch.b2bEnabled,
         },
-      },
-      products: products.map((p) => {
+    };
+
+    const mappedProducts = products.map((p) => {
         let attributes = {};
         if (typeof p.attributesJson === "string") {
           try {
@@ -336,7 +337,7 @@ router.get("/:id/products", async (req, res) => {
           compareAtB2bKs,
           imageUrl: p.imageUrl || "",
           ...publicProductMedia(p),
-          badge: p.badge || badgeFromPromotionAttributes(attributes) || null,
+          badge: badgeFromPromotionAttributes(attributes) || null,
           promotion: publicPromotionPayload(attributes) || null,
           stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
           sellWhenOutOfStock:
@@ -383,7 +384,11 @@ router.get("/:id/products", async (req, res) => {
               p.sellWhenOutOfStock === 1 ||
               p.sellWhenOutOfStock === "1"),
         };
-      }),
+      });
+    await applySystemBadges(mappedProducts, shop.id);
+    return ok(res, {
+      shop: shopPayload,
+      products: mappedProducts,
     });
   } catch (err) {
     console.error("shop products", err);
